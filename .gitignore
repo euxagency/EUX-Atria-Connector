@@ -1,0 +1,25 @@
+# Dependencies
+node_modules/
+vendor/
+
+# Test cache
+.phpunit.cache/
+.phpunit.result.cache
+
+# Secrets and local samples
+acc-settings-sample
+.env
+.env.*
+
+# Design mockups
+Atria Connector - *.html
+
+# Editor and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Logs
+npm-debug.log*
+*.log

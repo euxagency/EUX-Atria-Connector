@@ -1,0 +1,310 @@
+/**
+ * Loyalty form and member view. Colours and fonts come from the WooCommerce and site theme styles.
+ */
+
+/* Honeypot: off screen rather than display: none, which some bots skip. */
+.atria-connector-loyalty__hp {
+	position: absolute !important;
+	left: -9999px !important;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+}
+
+.atria-connector-loyalty__form::after {
+	content: "";
+	display: table;
+	clear: both;
+}
+
+.atria-connector-loyalty__form .form-row .input-text,
+.atria-connector-loyalty__form .form-row select {
+	min-height: calc(1.5em + 1.8rem + 2 * var(--wc-form-border-width, 1px));
+	line-height: 1.5;
+}
+
+.atria-connector-loyalty__form .form-row select {
+	padding-right: 3em;
+}
+
+.atria-connector-loyalty__form .form-row .input-text:disabled {
+	background-color: #f0f0f0;
+	color: #757575;
+	cursor: not-allowed;
+	opacity: 1;
+	-webkit-text-fill-color: #757575;
+}
+
+/*
+ * Member view. A theme can set its own accent colour:
+ *   .atria-connector-loyalty { --atria-connector-loyalty-accent: #b5452f; }
+ */
+.atria-connector-loyalty--member {
+	--atria-connector-loyalty-accent: currentColor;
+	--atria-connector-loyalty-line: rgba(0, 0, 0, 0.1);
+	--atria-connector-loyalty-muted: rgba(0, 0, 0, 0.6);
+	--atria-connector-loyalty-soft: rgba(0, 0, 0, 0.03);
+}
+
+.atria-connector-loyalty__label {
+	margin-bottom: 0.5em;
+	font-size: 0.8em;
+	font-weight: 600;
+	text-transform: uppercase;
+	letter-spacing: 0.15em;
+	color: var(--atria-connector-loyalty-accent);
+	opacity: 0.8;
+}
+
+.atria-connector-loyalty__heading {
+	margin: 0.25em 0 0.4em;
+	line-height: 1.15;
+	text-transform: none;
+}
+
+.atria-connector-loyalty__heading em,
+.atria-connector-loyalty__subheading em,
+.atria-connector-loyalty__explain-heading em {
+	color: var(--atria-connector-loyalty-accent);
+}
+
+.atria-connector-loyalty__lead {
+	max-width: 56ch;
+	margin-bottom: 1.75em;
+	color: var(--atria-connector-loyalty-muted);
+}
+
+/* Balance and card side by side, stacked on small screens. */
+.atria-connector-loyalty__row {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 1.5em;
+}
+
+.atria-connector-loyalty__balance,
+.atria-connector-loyalty__card {
+	flex: 1 1 260px;
+	padding: 1.5em;
+	border: 1px solid var(--atria-connector-loyalty-line);
+	border-radius: 8px;
+}
+
+.atria-connector-loyalty__balance {
+	flex-grow: 1.4;
+	display: flex;
+	flex-direction: column;
+	justify-content: space-between;
+	gap: 1.5em;
+}
+
+.atria-connector-loyalty__points {
+	font-size: 3.5em;
+	font-weight: 700;
+	line-height: 1;
+	font-variant-numeric: tabular-nums;
+}
+
+.atria-connector-loyalty__points span {
+	margin-left: 0.25em;
+	font-size: 0.3em;
+	font-weight: 600;
+	text-transform: uppercase;
+	letter-spacing: 0.1em;
+	color: var(--atria-connector-loyalty-muted);
+}
+
+.atria-connector-loyalty__worth {
+	margin-top: 0.5em;
+	color: var(--atria-connector-loyalty-muted);
+}
+
+.atria-connector-loyalty__worth b {
+	color: var(--atria-connector-loyalty-accent);
+}
+
+.atria-connector-loyalty__totals {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: space-between;
+	gap: 1em 1.5em;
+	padding-top: 1.25em;
+	border-top: 1px solid var(--atria-connector-loyalty-line);
+}
+
+.atria-connector-loyalty__total-label {
+	font-size: 0.75em;
+	font-weight: 600;
+	text-transform: uppercase;
+	letter-spacing: 0.12em;
+	color: var(--atria-connector-loyalty-muted);
+}
+
+.atria-connector-loyalty__total-value {
+	font-size: 1.3em;
+	font-weight: 600;
+	color: var(--atria-connector-loyalty-accent);
+}
+
+.atria-connector-loyalty__card {
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	text-align: center;
+	background: var(--atria-connector-loyalty-soft);
+}
+
+.atria-connector-loyalty__name {
+	margin-bottom: 1em;
+}
+
+.atria-connector-loyalty__barcode {
+	display: block;
+	max-width: 100%;
+	height: auto;
+	margin: 0 auto;
+	background: #fff;
+}
+
+.atria-connector-loyalty__barcode-number {
+	margin-top: 0.5em;
+	font-family: monospace;
+	letter-spacing: 0.1em;
+}
+
+/* Points history: tabs above the WooCommerce orders table. */
+.atria-connector-loyalty__activity {
+	margin-top: 3em;
+}
+
+.atria-connector-loyalty__subheading {
+	margin: 0.25em 0 0.75em;
+	text-transform: none;
+}
+
+.atria-connector-loyalty__tabs {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.25em;
+	margin-bottom: 0.75em;
+}
+
+.atria-connector-loyalty__tab {
+	padding: 0.5em 0.9em;
+	border-bottom: 2px solid transparent;
+	font-size: 0.8em;
+	font-weight: 600;
+	text-transform: uppercase;
+	letter-spacing: 0.12em;
+	text-decoration: none;
+	color: var(--atria-connector-loyalty-muted);
+}
+
+.atria-connector-loyalty__tab:hover,
+.atria-connector-loyalty__tab:focus {
+	color: inherit;
+}
+
+.atria-connector-loyalty__tab.is-active {
+	border-bottom-color: var(--atria-connector-loyalty-accent);
+	color: var(--atria-connector-loyalty-accent);
+}
+
+.atria-connector-loyalty__table .atria-connector-loyalty__empty {
+	text-align: center;
+}
+
+.atria-connector-loyalty__note {
+	margin-left: 0.4em;
+	font-weight: 400;
+	color: var(--atria-connector-loyalty-muted);
+}
+
+.atria-connector-loyalty__plus,
+.atria-connector-loyalty__minus,
+.atria-connector-loyalty__row-balance {
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+}
+
+.atria-connector-loyalty__plus {
+	color: #2e7d32;
+}
+
+.atria-connector-loyalty__minus {
+	color: #a8543b;
+}
+
+/* How it works: text, then the ratio ($1 spent = 1 point · 400 = $10 reward). */
+.atria-connector-loyalty__explain {
+	display: grid;
+	grid-template-columns: 1fr auto;
+	gap: 2em;
+	align-items: center;
+	margin-top: 3em;
+	padding: 2em;
+	border: 1px solid var(--atria-connector-loyalty-line);
+	border-radius: 8px;
+	background: var(--atria-connector-loyalty-soft);
+}
+
+.atria-connector-loyalty__explain-heading {
+	margin: 0.25em 0 0.5em;
+	text-transform: none;
+}
+
+.atria-connector-loyalty__explain p {
+	max-width: 60ch;
+	margin: 0;
+	color: var(--atria-connector-loyalty-muted);
+}
+
+.atria-connector-loyalty__ratio {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 1.25em;
+	padding-left: 1.5em;
+	border-left: 1px solid var(--atria-connector-loyalty-line);
+}
+
+.atria-connector-loyalty__ratio-item {
+	text-align: center;
+}
+
+.atria-connector-loyalty__ratio-number {
+	font-size: 2.25em;
+	font-weight: 600;
+	line-height: 1;
+	color: var(--atria-connector-loyalty-accent);
+}
+
+.atria-connector-loyalty__ratio-label {
+	margin-top: 0.5em;
+	font-size: 0.75em;
+	font-weight: 600;
+	text-transform: uppercase;
+	letter-spacing: 0.12em;
+	color: var(--atria-connector-loyalty-muted);
+}
+
+.atria-connector-loyalty__ratio-sign {
+	font-size: 1.75em;
+	opacity: 0.3;
+}
+
+@media (max-width: 768px) {
+	.atria-connector-loyalty__points {
+		font-size: 2.75em;
+	}
+
+	.atria-connector-loyalty__explain {
+		grid-template-columns: 1fr;
+		padding: 1.5em;
+	}
+
+	.atria-connector-loyalty__ratio {
+		padding: 1.25em 0 0;
+		border-left: 0;
+		border-top: 1px solid var(--atria-connector-loyalty-line);
+	}
+}

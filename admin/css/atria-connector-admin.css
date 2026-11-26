@@ -1,0 +1,71 @@
+:root {
+	/* Palette, shared by every Atria Connector page. */
+	--atria-connector-ink: #0f0f0f;
+	--atria-connector-ink-hover: #2b2b2b;
+	--atria-connector-ink-2: #4b4b55;
+	--atria-connector-muted: #8a8a94;
+	--atria-connector-muted-on-ink: #9b9ba5;
+	--atria-connector-line: #e7e7ec;
+	--atria-connector-line-hover: #d2d2da;
+	--atria-connector-surface: #fff;
+	--atria-connector-soft: #f6f6f8;
+	--atria-connector-track: #ececf1;
+	--atria-connector-violet: #7038e2;
+	--atria-connector-violet-soft: #efe9fc;
+	--atria-connector-good: #1a9a4b;
+	--atria-connector-bad: #d03b3b;
+	--atria-connector-bad-text: #a32626;
+	--atria-connector-good-soft: rgba(26, 154, 75, .1);
+	--atria-connector-bad-soft: rgba(208, 59, 59, .1);
+	--atria-connector-warn-text: #8a5300;
+	--atria-connector-warn-soft: rgba(224, 138, 30, .14);
+	--atria-connector-soft-on-ink: #b4b4bd;
+	--atria-connector-skeleton-on-ink: rgba(255, 255, 255, .12);
+
+	/* Type scale, shared by every Atria Connector page. */
+	--atria-connector-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen-Sans, Ubuntu, Cantarell, "Helvetica Neue", sans-serif;
+	--atria-connector-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+	--atria-connector-text-2xs: 10px;
+	--atria-connector-text-xs: 11px;
+	--atria-connector-text-sm: 12px;
+	--atria-connector-text-base: 13px;
+	--atria-connector-text-md: 14px;
+	--atria-connector-text-lg: 16px;
+	--atria-connector-text-xl: 20px;
+	--atria-connector-text-2xl: 26px;
+	--atria-connector-text-3xl: 32px;
+	--atria-connector-text-display-sm: 56px;
+	--atria-connector-text-display: 76px;
+
+	--atria-connector-weight-light: 300;
+	--atria-connector-weight-regular: 400;
+	--atria-connector-weight-medium: 500;
+	--atria-connector-weight-semibold: 600;
+
+	--atria-connector-leading-none: 1;
+	--atria-connector-leading-tight: 1.15;
+	--atria-connector-leading-snug: 1.35;
+	--atria-connector-leading-normal: 1.55;
+
+	--atria-connector-tracking-tighter: -.035em;
+	--atria-connector-tracking-tight: -.02em;
+	--atria-connector-tracking-caps: .09em;
+
+	/* Buttons and inputs. */
+	--atria-connector-btn-primary-color: var(--atria-connector-ink);
+	--atria-connector-btn-primary-color-hover: var(--atria-connector-ink-hover);
+	--atria-connector-btn-color-disabled: #c9c9d1;
+	--atria-connector-border-color: #d1d5db;
+	--atria-connector-border-color-focus: var(--atria-connector-ink);
+	--wp-components-color-accent: var(--atria-connector-ink);
+}
+
+/* Confirm dialogs. WP renders modals outside the app container, so these aren't scoped to .atria-connector-app. */
+.atria-connector-confirm { font-family: var(--atria-connector-font); color: var(--atria-connector-ink-2); }
+.atria-connector-confirm .components-modal__header-heading { color: var(--atria-connector-ink); font-size: var(--atria-connector-text-xl); font-weight: var(--atria-connector-weight-medium); }
+.atria-connector-confirm p { margin: 0 0 12px; font-size: var(--atria-connector-text-md); line-height: var(--atria-connector-leading-normal); }
+.atria-connector-confirm strong { color: var(--atria-connector-ink); font-weight: var(--atria-connector-weight-medium); }
+.atria-connector-confirm-summary { margin: 16px 0 0; padding: 12px 14px; border: 1px solid var(--atria-connector-line); border-radius: 8px; background: var(--atria-connector-soft); list-style: none; font-size: var(--atria-connector-text-base); }
+.atria-connector-confirm-summary li { display: flex; gap: 12px; margin: 0; padding: 4px 0; color: var(--atria-connector-ink); }
+.atria-connector-confirm-summary span { flex: 0 0 96px; color: var(--atria-connector-muted); }
+.atria-connector-confirm-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 24px; }
