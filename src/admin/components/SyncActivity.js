@@ -18,7 +18,6 @@ import {
     SYNC_ACCORDIONS_STORAGE_KEY,
     SYNC_EVENT_TYPES_VIEW,
     SYNC_DAILY_VIEW,
-    SYNC_HISTORY_VIEW,
     SYNC_PLANS,
 } from './Constants';
 import ActivityChart from './SyncActivity/ActivityChart';
@@ -35,8 +34,8 @@ import {
     formatMoney,
     formatDay,
     billingSummary,
-    billingHistory,
     buildBuckets,
+    rangeDates,
     tierSeries,
     dailyRows,
     timeAgo,
@@ -105,7 +104,6 @@ const SyncActivity = () => {
     const [open, setOpen] = useState(loadAccordions);
     const [typesView, setTypesView] = useState(SYNC_EVENT_TYPES_VIEW);
     const [dailyView, setDailyView] = useState(SYNC_DAILY_VIEW);
-    const [historyView, setHistoryView] = useState(SYNC_HISTORY_VIEW);
     const [reloadKey, setReloadKey] = useState(0);
     const [environment, setEnvironment] = useState('');
     const [queueCounts, setQueueCounts] = useState({ retrying: 0, attention: 0 });
@@ -191,7 +189,8 @@ const SyncActivity = () => {
 
     const usedCategories = SYNC_CATEGORIES.filter(({ key }) => summary.categories[key].total > 0);
     const visibleCategories = SYNC_CATEGORIES.filter(({ key }) => !hidden[key]);
-    const rangeLabel = SYNC_RANGES.find((r) => r.key === range).label;
+    // The range's dates, e.g. "1 Dec to 7 Dec 2026", for the chart heading, the stats and the notes.
+    const rangeLabel = useMemo(() => rangeDates(range, daily), [range, daily]);
 
     // Under the sections that follow the chart's range (event types, daily breakdown), so it's clear what the figures cover.
     const rangeNote = (() => {
@@ -200,15 +199,20 @@ const SyncActivity = () => {
                 return sprintf(
                     /* translators: %s: billing period dates, e.g. 1 Dec to 31 Dec 2026. */
                     __('This billing period (%s), as selected on the Activity chart.', 'atria-connector'),
-                    billing.period.label
+                    rangeLabel
                 );
             case 'all':
-                return __('All time, as selected on the Activity chart.', 'atria-connector');
+                return sprintf(
+                    /* translators: %s: dates, e.g. 2 Mar to 10 Dec 2026. */
+                    __('All time (%s), as selected on the Activity chart.', 'atria-connector'),
+                    rangeLabel
+                );
             default:
                 return sprintf(
-                    /* translators: %s: number of days. */
-                    __('The last %s days, as selected on the Activity chart.', 'atria-connector'),
-                    formatNumber(SYNC_RANGES.find((r) => r.key === range).days)
+                    /* translators: 1: number of days, 2: dates, e.g. 1 Dec to 7 Dec 2026. */
+                    __('The first %1$s days of the billing period (%2$s), as selected on the Activity chart.', 'atria-connector'),
+                    formatNumber(SYNC_RANGES.find((r) => r.key === range).days),
+                    rangeLabel
                 );
         }
     })();
@@ -331,60 +335,6 @@ const SyncActivity = () => {
     const dailyTable = useMemo(
         () => filterSortAndPaginate(dayRows, dailyView, dayFields),
         [dayRows, dailyView, dayFields]
-    );
-
-    /* ---------- Billing history table ---------- */
-
-    const historyRows = useMemo(() => billingHistory(daily, plans), [daily, plans]);
-
-    const historyFields = useMemo(() => [
-        {
-            id: 'period',
-            label: __('Billing period', 'atria-connector'),
-            enableHiding: false,
-            render: ({ item }) => (
-                <span className="atria-connector-nowrap">
-                    <b>{item.label}</b>
-                    {item.current && (
-                        <span className="atria-connector-tag atria-connector-tag-soft ml-2">
-                            {__('In progress', 'atria-connector')}
-                        </span>
-                    )}
-                </span>
-            ),
-        },
-        {
-            id: 'billable',
-            label: __('Billable events', 'atria-connector'),
-            type: 'integer',
-            render: ({ item }) => formatNumber(item.billable),
-        },
-        {
-            id: 'failed',
-            label: __('Failed (not billed)', 'atria-connector'),
-            type: 'integer',
-            render: ({ item }) => (
-                <span className={item.failed ? 'atria-connector-text-failed' : 'atria-connector-muted'}>
-                    {formatNumber(item.failed)}
-                </span>
-            ),
-        },
-        {
-            id: 'plan',
-            label: __('Plan', 'atria-connector'),
-            render: ({ item }) => item.plan,
-        },
-        {
-            id: 'price',
-            label: __('Price', 'atria-connector'),
-            type: 'integer',
-            render: ({ item }) => <b className="atria-connector-num">{formatMoney(item.price)}</b>,
-        },
-    ], []);
-
-    const historyTable = useMemo(
-        () => filterSortAndPaginate(historyRows, historyView, historyFields),
-        [historyRows, historyView, historyFields]
     );
 
     const getItemId = useCallback((item) => item.id, []);
@@ -565,7 +515,7 @@ const SyncActivity = () => {
                                         <h2 className="atria-connector-h2">{__('Activity', 'atria-connector')}</h2>
                                         <p className="atria-connector-muted">
                                             {sprintf(
-                                                /* translators: 1: range, 2: number of events, 3: success rate. */
+                                                /* translators: 1: dates, 2: number of events, 3: success rate. */
                                                 _n(
                                                     '%1$s · %2$s event · %3$s successful',
                                                     '%1$s · %2$s events · %3$s successful',
@@ -703,7 +653,7 @@ const SyncActivity = () => {
                                 swatch="ok"
                                 value={summary.synced}
                                 note={sprintf(
-                                    /* translators: 1: share of events, 2: range, e.g. 30 days. */
+                                    /* translators: 1: share of events, 2: dates, e.g. 1 Dec to 31 Dec 2026. */
                                     __('%1$s of events · %2$s', 'atria-connector'),
                                     formatPercent(summary.synced, summary.total),
                                     rangeLabel
@@ -714,7 +664,7 @@ const SyncActivity = () => {
                                 swatch="bad"
                                 value={summary.failed}
                                 note={sprintf(
-                                    /* translators: 1: share of events, 2: range, e.g. 30 days. */
+                                    /* translators: 1: share of events, 2: dates, e.g. 1 Dec to 31 Dec 2026. */
                                     __('%1$s of events · %2$s', 'atria-connector'),
                                     formatPercent(summary.failed, summary.total),
                                     rangeLabel
@@ -722,9 +672,9 @@ const SyncActivity = () => {
                             />
                             <Tile
                                 label={__('Daily average', 'atria-connector')}
-                                value={Math.round(summary.total / Math.max(1, chart.days))}
+                                value={Math.round(summary.total / Math.max(1, chart.elapsed))}
                                 note={sprintf(
-                                    /* translators: %s: range, e.g. 30 days. */
+                                    /* translators: %s: dates, e.g. 1 Dec to 31 Dec 2026. */
                                     __('Events per day · %s', 'atria-connector'),
                                     rangeLabel
                                 )}
@@ -843,31 +793,6 @@ const SyncActivity = () => {
                             summary={__('Newest first · filter by type and status', 'atria-connector')}
                         >
                             <SyncLog open={open.log} reloadKey={reloadKey} />
-                        </Accordion>
-
-                        <Accordion
-                            title={__('Billing history', 'atria-connector')}
-                            open={open.history}
-                            onToggle={() => toggleAccordion('history')}
-                            summary={sprintf(
-                                /* translators: 1: number of billing periods, 2: current period's price. */
-                                _n('%1$s period · current %2$s', '%1$s periods · current %2$s', historyRows.length, 'atria-connector'),
-                                formatNumber(historyRows.length),
-                                formatMoney(plan.price)
-                            )}
-                        >
-                            <div className="atria-connector-dataviews">
-                                <DataViews
-                                    data={historyTable.data}
-                                    fields={historyFields}
-                                    view={historyView}
-                                    onChangeView={setHistoryView}
-                                    paginationInfo={historyTable.paginationInfo}
-                                    getItemId={getItemId}
-                                    search={false}
-                                    defaultLayouts={{ table: {} }}
-                                />
-                            </div>
                         </Accordion>
 
                         <footer className="atria-connector-foot">

@@ -1,7 +1,7 @@
 /**
- * Billing: plan tiers, billing periods (UTC calendar months), the period summary with its forecast, and the history.
+ * Billing: plan tiers, billing periods (UTC calendar months), the period summary with its forecast, and the tier chart.
  */
-import { planIndexFor, billingPeriod, billingSummary, billingHistory, tierSeries } from '../../src/admin/components/SyncActivity/utils';
+import { planIndexFor, billingPeriod, billingSummary, tierSeries } from '../../src/admin/components/SyncActivity/utils';
 import { SYNC_PLANS } from '../../src/admin/components/Constants';
 
 const at = (iso) => jest.useFakeTimers({ now: new Date(iso) });
@@ -38,12 +38,11 @@ describe('plans from the API', () => {
         expect(apiPlans[planIndexFor(201, apiPlans)].key).toBe('big');
     });
 
-    test('the summary and the history use them', () => {
+    test('the summary uses them', () => {
         at('2026-12-10T12:00:00Z');
         const daily = [day('2026-12-02', { products_synced: 250 }), day('2026-11-05', { products_synced: 100 })];
 
         expect(apiPlans[billingSummary(daily, apiPlans).planIndex].key).toBe('big');
-        expect(billingHistory(daily, apiPlans).map(({ plan, price }) => [plan, price])).toEqual([['Big', 300], ['Small', 50]]);
     });
 });
 
@@ -138,44 +137,6 @@ describe('billingSummary', () => {
         const summary = billingSummary([]);
 
         expect(summary).toMatchObject({ billable: 0, failed: 0, total: 0, planIndex: 0, projected: null });
-    });
-});
-
-describe('billingHistory', () => {
-    test('with no activity there is just the current period', () => {
-        at('2026-11-24T00:00:00Z');
-        const rows = billingHistory([]);
-
-        expect(rows).toHaveLength(1);
-        expect(rows[0]).toMatchObject({ period: '2026-11', current: true, billable: 0, plan: 'Starter', price: 99 });
-    });
-
-    test('newest first, back to the first active month, skipping empty past months', () => {
-        at('2026-11-24T00:00:00Z');
-        const rows = billingHistory([
-            day('2026-08-03', { products_synced: 3000 }),
-            day('2026-10-10', { orders_synced: 10, orders_failed: 2 }),
-            // September has no rows: left out.
-        ]);
-
-        expect(rows.map((r) => r.period)).toEqual(['2026-11', '2026-10', '2026-08']);
-        expect(rows[1]).toMatchObject({ billable: 10, failed: 2, current: false });
-        expect(rows[2]).toMatchObject({ billable: 3000, plan: 'Scale', price: 249 });
-    });
-
-    test('a past month with only failures is still listed', () => {
-        at('2026-11-24T00:00:00Z');
-        const rows = billingHistory([day('2026-10-10', { orders_failed: 2 })]);
-
-        expect(rows.map((r) => r.period)).toEqual(['2026-11', '2026-10']);
-        expect(rows[1].billable).toBe(0);
-    });
-
-    test('several days in a month add up', () => {
-        at('2026-11-24T00:00:00Z');
-        const rows = billingHistory([day('2026-11-01', { products_synced: 600 }), day('2026-11-20', { products_synced: 600 })]);
-
-        expect(rows[0]).toMatchObject({ billable: 1200, plan: 'Growth' });
     });
 });
 

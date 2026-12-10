@@ -115,8 +115,8 @@ export const SYNC_CURRENCY = 'AUD';
 // Days of activity in the billing period before a forecast is shown.
 export const SYNC_FORECAST_MIN_DAYS = 2;
 
-// Activity chart ranges. 
-// days: null = all time, or the current billing period (a UTC calendar month) for 'period'.
+// Activity chart ranges. Period, 7 days and 30 days run forward from the first day of the billing period
+// (a UTC calendar month); all time runs from the first event to today. days: null = the whole period, or all time.
 export const SYNC_RANGES = [
     { key: 'period', label: __('Period', 'atria-connector'), days: null },
     { key: '7d', label: __('7 days', 'atria-connector'), days: 7 },
@@ -124,7 +124,7 @@ export const SYNC_RANGES = [
     { key: 'all', label: __('All time', 'atria-connector'), days: null },
 ];
 
-export const DEFAULT_SYNC_RANGE = '30d';
+export const DEFAULT_SYNC_RANGE = 'period';
 
 // Ranges longer than this many days are charted by month.
 export const SYNC_MONTHLY_AFTER_DAYS = 92;
@@ -135,7 +135,6 @@ export const SYNC_ACCORDIONS_DEFAULT = {
     daily: false,
     queue: true,
     log: false,
-    history: false,
 };
 
 // Browser storage key for the accordions' open state.
@@ -231,18 +230,4 @@ export const SYNC_DAILY_VIEW = {
     },
     filters: [],
     fields: ['date', ...SYNC_CATEGORIES.map(({ key }) => key), 'failed', 'total'],
-};
-
-// DataViews view for the billing history table.
-export const SYNC_HISTORY_VIEW = {
-    type: 'table',
-    search: '',
-    page: 1,
-    perPage: 12,
-    sort: {
-        field: 'period',
-        direction: 'desc',
-    },
-    filters: [],
-    fields: ['period', 'billable', 'failed', 'plan', 'price'],
 };

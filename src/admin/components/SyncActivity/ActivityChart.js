@@ -41,14 +41,18 @@ const ActivityChart = ({ buckets, unit, categories, selectedKey, onSelect, drawK
         failed: categories.reduce((sum, { key }) => sum + bucket.categories[key].failed, 0),
     }));
 
+    // The line runs up to today; the days still to come are left empty.
+    const past = points.filter((p) => !p.bucket.future);
+    const firstFuture = points.find((p) => p.bucket.future);
+
     const yMax = niceMax(Math.max(0, ...points.map((p) => p.value)) * 1.1);
     const x = (index) => pad.left + (index + 0.5) * step;
     const y = (value) => pad.top + plotH - Math.min(1, value / yMax) * plotH;
 
-    const coords = points.map((p) => [x(p.index), y(p.value)]);
+    const coords = past.map((p) => [x(p.index), y(p.value)]);
     const line = curvePath(coords);
     const area = coords.length
-        ? `${line} L${x(points[points.length - 1].index).toFixed(1)} ${y(0)} L${x(0).toFixed(1)} ${y(0)} Z`
+        ? `${line} L${x(past[past.length - 1].index).toFixed(1)} ${y(0)} L${x(past[0].index).toFixed(1)} ${y(0)} Z`
         : '';
 
     // As many axis labels as fit without touching.
@@ -106,6 +110,16 @@ const ActivityChart = ({ buckets, unit, categories, selectedKey, onSelect, drawK
                         </g>
                     ))}
 
+                    {firstFuture && (
+                        <rect
+                            x={pad.left + firstFuture.index * step}
+                            y={pad.top}
+                            width={(points.length - firstFuture.index) * step}
+                            height={plotH}
+                            className="atria-connector-svg-future"
+                        />
+                    )}
+
                     {buckets.map((bucket, index) =>
                         0 === index % labelStep ? (
                             <text key={bucket.key} x={x(index)} y={height - 8} textAnchor="middle" className="atria-connector-svg-tick">
@@ -128,7 +142,7 @@ const ActivityChart = ({ buckets, unit, categories, selectedKey, onSelect, drawK
                         <g key={drawKey}>
                             <path d={area} className="atria-connector-svg-area" fill="url(#atria-connector-area)" />
                             <path d={line} pathLength="1" className="atria-connector-svg-line" />
-                            {1 === points.length && (
+                            {1 === past.length && (
                                 <circle cx={coords[0][0]} cy={coords[0][1]} r="4.5" className="atria-connector-svg-dot" />
                             )}
                         </g>
@@ -152,7 +166,7 @@ const ActivityChart = ({ buckets, unit, categories, selectedKey, onSelect, drawK
                         </>
                     )}
 
-                    {hovered && (
+                    {hovered && !hovered.bucket.future && (
                         <circle cx={x(hovered.index)} cy={y(hovered.value)} r="5" className="atria-connector-svg-dot atria-connector-svg-focus" />
                     )}
 
@@ -165,7 +179,7 @@ const ActivityChart = ({ buckets, unit, categories, selectedKey, onSelect, drawK
                             height={plotH + pad.bottom}
                             className="atria-connector-svg-hit"
                             onMouseEnter={() => setHover(point.index)}
-                            onClick={() => onSelect(point.bucket)}
+                            onClick={() => !point.bucket.future && onSelect(point.bucket)}
                         />
                     ))}
                 </svg>
@@ -174,7 +188,12 @@ const ActivityChart = ({ buckets, unit, categories, selectedKey, onSelect, drawK
             {hovered && (
                 <div className="atria-connector-tooltip" ref={tooltipRef}>
                     <p className="atria-connector-tooltip-title">{hovered.bucket.long}</p>
-                    {categories
+                    {hovered.bucket.future && (
+                        <p className="atria-connector-tooltip-row">
+                            <span>{__('Still to come', 'atria-connector')}</span>
+                        </p>
+                    )}
+                    {!hovered.bucket.future && categories
                         .filter(({ key }) => hovered.bucket.categories[key].total > 0)
                         .map(({ key, label, color }) => (
                             <p key={key} className="atria-connector-tooltip-row">
@@ -183,16 +202,18 @@ const ActivityChart = ({ buckets, unit, categories, selectedKey, onSelect, drawK
                                 <b>{formatNumber(hovered.bucket.categories[key].total)}</b>
                             </p>
                         ))}
-                    {hovered.failed > 0 && (
+                    {!hovered.bucket.future && hovered.failed > 0 && (
                         <p className="atria-connector-tooltip-row">
                             <span>{__('Failed (of these)', 'atria-connector')}</span>
                             <b>{formatNumber(hovered.failed)}</b>
                         </p>
                     )}
-                    <p className="atria-connector-tooltip-row atria-connector-tooltip-total">
-                        <span>{__('Total', 'atria-connector')}</span>
-                        <b>{formatNumber(hovered.value)}</b>
-                    </p>
+                    {!hovered.bucket.future && (
+                        <p className="atria-connector-tooltip-row atria-connector-tooltip-total">
+                            <span>{__('Total', 'atria-connector')}</span>
+                            <b>{formatNumber(hovered.value)}</b>
+                        </p>
+                    )}
                 </div>
             )}
         </div>

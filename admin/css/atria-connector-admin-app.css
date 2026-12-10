@@ -2779,9 +2779,6 @@ Constrain images and videos to the parent width and preserve their intrinsic asp
 .atria-connector-app .mb-6{
   margin-bottom: 1.5rem;
 }
-.atria-connector-app .ml-2{
-  margin-left: 0.5rem;
-}
 .atria-connector-app .mt-2{
   margin-top: 0.5rem;
 }
@@ -3854,6 +3851,12 @@ Constrain images and videos to the parent width and preserve their intrinsic asp
 .atria-connector-app .atria-connector-field-tooltip:focus-visible {
     outline: 2px solid var(--atria-connector-ink);
     outline-offset: 2px;
+}
+/* Activity chart: the days of the range still to come. */
+.atria-connector-app .atria-connector-svg-future {
+    fill: var(--atria-connector-soft);
+    opacity: 0.6;
+    pointer-events: none;
 }
 /* Table search: wide enough for the full placeholder, never wider than the screen. */
 .atria-connector-app .dataviews-search {

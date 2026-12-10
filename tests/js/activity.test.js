@@ -4,6 +4,8 @@
  */
 import {
     rangeStart,
+    rangeEnd,
+    rangeDates,
     buildBuckets,
     dailyRows,
     summariseRow,
@@ -20,43 +22,63 @@ afterEach(() => jest.useRealTimers());
 const day = (date, counts = {}) => ({ usage_date: date, ...counts });
 const key = (date) => date.toISOString().slice(0, 10);
 
-describe('rangeStart', () => {
-    test('7 days includes today', () => {
-        expect(key(rangeStart('7d', []))).toBe('2026-11-18');
-    });
-
-    test('30 days', () => {
-        expect(key(rangeStart('30d', []))).toBe('2026-10-26');
-    });
-
-    test('period starts on the 1st of this UTC month', () => {
+describe('rangeStart and rangeEnd: forward from the start of the billing period', () => {
+    test('period is the whole UTC month', () => {
         expect(key(rangeStart('period', []))).toBe('2026-11-01');
+        expect(key(rangeEnd('period', []))).toBe('2026-11-30');
     });
 
-    test('all time starts at the earliest row, in any order', () => {
+    test('7 days is the first 7 days of the period', () => {
+        expect(key(rangeStart('7d', []))).toBe('2026-11-01');
+        expect(key(rangeEnd('7d', []))).toBe('2026-11-07');
+    });
+
+    test('30 days is the first 30 days of the period', () => {
+        expect(key(rangeStart('30d', []))).toBe('2026-11-01');
+        expect(key(rangeEnd('30d', []))).toBe('2026-11-30');
+    });
+
+    test('all time runs from the earliest row, in any order, to today', () => {
         expect(key(rangeStart('all', [day('2026-09-10'), day('2026-03-02'), day('2026-10-01')]))).toBe('2026-03-02');
+        expect(key(rangeEnd('all', []))).toBe('2026-11-24');
     });
 
     test('all time with no data is just today', () => {
         expect(key(rangeStart('all', []))).toBe('2026-11-24');
     });
+
+    test('the dates as text', () => {
+        expect(rangeDates('7d', [])).toMatch(/1.*Nov.*7.*Nov.*2026/);
+    });
 });
 
 describe('buildBuckets', () => {
-    test('one bucket per day, days with no row are zero', () => {
-        const { buckets, unit, days } = buildBuckets([day('2026-11-20', { products_synced: 5 })], '7d');
+    test('one bucket per day from the 1st, days with no row are zero', () => {
+        const { buckets, unit, days, elapsed } = buildBuckets([day('2026-11-03', { products_synced: 5 })], '7d');
 
         expect(unit).toBe('day');
         expect(days).toBe(7);
+        expect(elapsed).toBe(7); // 24 Nov is after the 7 days
         expect(buckets.map((b) => b.key)).toEqual([
-            '2026-11-18', '2026-11-19', '2026-11-20', '2026-11-21', '2026-11-22', '2026-11-23', '2026-11-24',
+            '2026-11-01', '2026-11-02', '2026-11-03', '2026-11-04', '2026-11-05', '2026-11-06', '2026-11-07',
         ]);
         expect(buckets[2].total).toBe(5);
         expect(buckets[0].total).toBe(0);
+        expect(buckets.some((b) => b.future)).toBe(false);
+    });
+
+    test('the period runs on past today: later days are future and empty', () => {
+        const { buckets, days, elapsed, summary } = buildBuckets([day('2026-11-24', { orders_synced: 2 })], 'period');
+
+        expect(days).toBe(30);
+        expect(elapsed).toBe(24);
+        expect(buckets[23]).toMatchObject({ key: '2026-11-24', future: false, total: 2 });
+        expect(buckets[24]).toMatchObject({ key: '2026-11-25', future: true, total: 0 });
+        expect(summary.total).toBe(2);
     });
 
     test('rows outside the range are left out of the summary', () => {
-        const { summary } = buildBuckets([day('2026-11-01', { orders_synced: 50 }), day('2026-11-23', { orders_synced: 2 })], '7d');
+        const { summary } = buildBuckets([day('2026-10-31', { orders_synced: 50 }), day('2026-11-02', { orders_synced: 2 })], '7d');
 
         expect(summary.total).toBe(2);
         expect(summary.categories.orders.synced).toBe(2);
@@ -64,7 +86,7 @@ describe('buildBuckets', () => {
 
     test('the summary splits synced and failed per category', () => {
         const { summary } = buildBuckets(
-            [day('2026-11-23', { products_synced: 10, products_failed: 2, customers_synced: 3, orders_failed: 1 })],
+            [day('2026-11-05', { products_synced: 10, products_failed: 2, customers_synced: 3, orders_failed: 1 })],
             '7d'
         );
 
@@ -92,9 +114,9 @@ describe('buildBuckets', () => {
     });
 
     test('dates with a time part land on the right day', () => {
-        const { buckets } = buildBuckets([day('2026-11-23T00:00:00+00:00', { products_synced: 9 })], '7d');
+        const { buckets } = buildBuckets([day('2026-11-03T00:00:00+00:00', { products_synced: 9 })], '7d');
 
-        expect(buckets.find((b) => '2026-11-23' === b.key).total).toBe(9);
+        expect(buckets.find((b) => '2026-11-03' === b.key).total).toBe(9);
     });
 
     test('no data gives empty buckets for the range', () => {
@@ -108,12 +130,16 @@ describe('buildBuckets', () => {
 describe('dailyRows', () => {
     test('one row per day in the range, with each category total', () => {
         const rows = dailyRows(
-            [day('2026-10-01', { products_synced: 99 }), day('2026-11-23', { products_synced: 4, products_failed: 1, orders_synced: 2 })],
+            [
+                day('2026-10-31', { products_synced: 99 }),
+                day('2026-11-03', { products_synced: 4, products_failed: 1, orders_synced: 2 }),
+                day('2026-11-20', { products_synced: 99 }),
+            ],
             '7d'
         );
 
         expect(rows).toEqual([
-            { id: '2026-11-23', date: '2026-11-23', products: 5, customers: 0, orders: 2, failed: 1, total: 7 },
+            { id: '2026-11-03', date: '2026-11-03', products: 5, customers: 0, orders: 2, failed: 1, total: 7 },
         ]);
     });
 });

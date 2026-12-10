@@ -157,68 +157,46 @@ export const billingSummary = (daily, plans = SYNC_PLANS) => {
     };
 };
 
-/**
- * One row per billing period, from the first period with activity to the current one.
- * Past periods with no events are left out.
- */
-export const billingHistory = (daily, plans = SYNC_PLANS) => {
-    const byPeriod = {};
-    daily.forEach((row) => {
-        const key = String(row.usage_date).slice(0, 7);
-        byPeriod[key] = addRow(byPeriod[key] || emptyCounts(), row);
-    });
-
-    const first = Object.keys(byPeriod).sort()[0];
-    const rows = [];
-
-    for (let offset = 0; ; offset++) {
-        const period = billingPeriod(offset);
-        if (first && period.key < first) {
-            break;
-        }
-        const counts = byPeriod[period.key] || emptyCounts();
-        if (0 === offset || counts.total > 0) {
-            const plan = plans[planIndexFor(counts.synced, plans)];
-            rows.push({
-                id: period.key,
-                period: period.key,
-                label: period.label,
-                current: 0 === offset,
-                billable: counts.synced,
-                failed: counts.failed,
-                plan: plan.name,
-                price: plan.price,
-            });
-        }
-        if (!first) {
-            break;
-        }
-    }
-
-    return rows;
-};
-
 /* ---------- Ranges ---------- */
 
-// The first UTC day of a range.
+// The first UTC day of a range. Period, 7 days and 30 days all count forward from the start of the billing period.
 export const rangeStart = (rangeKey, daily) => {
-    const range = SYNC_RANGES.find((r) => r.key === rangeKey);
-    const today = fromDateKey(toDateKey(new Date()));
-
-    if ('period' === rangeKey) {
+    if ('all' !== rangeKey) {
         return billingPeriod(0).start;
-    }
-    if (range?.days) {
-        return new Date(today.getTime() - (range.days - 1) * DAY_MS);
     }
 
     const first = daily.map((row) => String(row.usage_date).slice(0, 10)).sort()[0];
-    return first ? fromDateKey(first) : today;
+    return first ? fromDateKey(first) : fromDateKey(toDateKey(new Date()));
 };
 
+// The last UTC day of a range: the period's last day, 7 or 30 days on from its start, or today for all time.
+export const rangeEnd = (rangeKey, daily) => {
+    const range = SYNC_RANGES.find((r) => r.key === rangeKey);
+
+    if ('period' === rangeKey) {
+        return new Date(billingPeriod(0).end.getTime() - DAY_MS);
+    }
+    if (range?.days) {
+        return new Date(rangeStart(rangeKey, daily).getTime() + (range.days - 1) * DAY_MS);
+    }
+
+    return fromDateKey(toDateKey(new Date()));
+};
+
+// A range's dates as text, e.g. "1 Dec to 7 Dec 2026".
+export const rangeDates = (rangeKey, daily) =>
+    sprintf(
+        /* translators: 1: first day of the range, 2: last day of the range. */
+        __('%1$s to %2$s', 'atria-connector'),
+        periodDay.format(rangeStart(rangeKey, daily)),
+        periodDayYear.format(rangeEnd(rangeKey, daily))
+    );
+
 /**
- * Chart buckets for a range: one per day, or one per month for long ranges.
- * Days with no row count as zero.
+ * Chart buckets for a range, running forward from its first day to its last: one per day, or one per month for
+ * long ranges. Days with no row count as zero; days after today are marked future and have no counts yet.
+ *
+ * @return {{buckets: Array, unit: string, days: number, elapsed: number, summary: Object}} elapsed: days up to today.
  */
 export const buildBuckets = (daily, rangeKey) => {
     const byDate = {};
@@ -226,15 +204,18 @@ export const buildBuckets = (daily, rangeKey) => {
         byDate[String(row.usage_date).slice(0, 10)] = row;
     });
 
-    const today = fromDateKey(toDateKey(new Date()));
+    const todayKey = toDateKey(new Date());
+    const today = fromDateKey(todayKey);
     const start = rangeStart(rangeKey, daily);
-    const days = Math.round((today - start) / DAY_MS) + 1;
+    const end = rangeEnd(rangeKey, daily);
+    const days = Math.round((end - start) / DAY_MS) + 1;
+    const elapsed = Math.max(0, Math.min(days, Math.round((today - start) / DAY_MS) + 1));
     const unit = days > SYNC_MONTHLY_AFTER_DAYS ? 'month' : 'day';
 
     const buckets = [];
     const index = {};
 
-    for (let time = start.getTime(); time <= today.getTime(); time += DAY_MS) {
+    for (let time = start.getTime(); time <= end.getTime(); time += DAY_MS) {
         const date = new Date(time);
         const dateKey = toDateKey(date);
         const key = 'month' === unit ? dateKey.slice(0, 7) : dateKey;
@@ -245,16 +226,17 @@ export const buildBuckets = (daily, rangeKey) => {
                 key,
                 label: 'month' === unit ? monthLabel.format(date) : dayLabel.format(date),
                 long: 'month' === unit ? monthLong.format(date) : dayLong.format(date),
+                future: dateKey > todayKey,
                 ...emptyCounts(),
             });
         }
 
-        if (byDate[dateKey]) {
+        if (dateKey <= todayKey && byDate[dateKey]) {
             addRow(buckets[index[key]], byDate[dateKey]);
         }
     }
 
-    return { buckets, unit, days, summary: sumCounts(buckets) };
+    return { buckets, unit, days, elapsed, summary: sumCounts(buckets) };
 };
 
 /**
@@ -296,10 +278,11 @@ export const tierSeries = (daily, plans = SYNC_PLANS) => {
 // Daily rows within a range, for the daily breakdown table.
 export const dailyRows = (daily, rangeKey) => {
     const from = toDateKey(rangeStart(rangeKey, daily));
+    const to = toDateKey(rangeEnd(rangeKey, daily));
 
     return daily
         .map((row) => ({ ...row, usage_date: String(row.usage_date).slice(0, 10) }))
-        .filter((row) => row.usage_date >= from)
+        .filter((row) => row.usage_date >= from && row.usage_date <= to)
         .map((row) => {
             const counts = summariseRow(row);
             const item = { id: row.usage_date, date: row.usage_date, failed: counts.failed, total: counts.total };

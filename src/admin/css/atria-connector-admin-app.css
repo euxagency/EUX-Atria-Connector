@@ -946,6 +946,12 @@
     outline: 2px solid var(--atria-connector-ink);
     outline-offset: 2px;
 }
+/* Activity chart: the days of the range still to come. */
+.atria-connector-svg-future {
+    fill: var(--atria-connector-soft);
+    opacity: 0.6;
+    pointer-events: none;
+}
 /* Table search: wide enough for the full placeholder, never wider than the screen. */
 .dataviews-search {
     width: 320px;

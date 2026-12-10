@@ -67,7 +67,6 @@ const SyncActivitySkeleton = () => (
             __('Daily breakdown', 'atria-connector'),
             __('Sync queue', 'atria-connector'),
             __('Event log', 'atria-connector'),
-            __('Billing history', 'atria-connector'),
         ].map((title) => (
             <Card key={title} className="atria-connector-card atria-connector-acc">
                 <div className="atria-connector-acc-head">
