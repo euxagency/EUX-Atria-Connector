@@ -523,6 +523,95 @@ class Atria_Connector_Loyalty_Public {
 
 	/*
 	 *--------------------------------------------------------------------------------
+	 * Joining at checkout.
+	 *--------------------------------------------------------------------------------
+	 */
+
+	/**
+	 * Whether to show the "Join our loyalty program" checkbox at checkout: loyalty and the store's
+	 * checkout_checkbox setting are on, and the customer isn't a member yet (no barcode saved) or already
+	 * joining. Guests only when guest signups are allowed (guest_user_loyalty_signup).
+	 *
+	 * @since    2.1.0
+	 * @param    int $user_id  User id (0 for a guest).
+	 * @return   bool
+	 */
+	public function can_join_at_checkout( $user_id ) {
+		if ( ! $this->is_loyalty_enabled() || ! $this->get_setting( 'checkout_checkbox', false ) ) {
+			return false;
+		}
+
+		$user_id = (int) $user_id;
+
+		if ( $user_id <= 0 ) {
+			return $this->allow_guest_signups();
+		}
+
+		return '' === (string) get_user_meta( $user_id, Atria_Connector_Meta::USER_BARCODE, true )
+			&& ! $this->is_signup_pending( $user_id );
+	}
+
+	/**
+	 * Sign the customer up from an order where they ticked the checkbox: the same background signup as the
+	 * form, with the order's billing details. Once per order.
+	 *
+	 * @since    2.1.0
+	 * @param    WC_Order $order  The order placed.
+	 * @return   bool  Whether a signup was queued.
+	 */
+	public function join_from_order( $order ) {
+		if ( 'yes' === $order->get_meta( Atria_Connector_Meta::ORDER_LOYALTY_JOIN ) ) {
+			return false;
+		}
+
+		$user_id = (int) $order->get_customer_id();
+
+		// Checked again: the settings may have changed since the checkout page was shown.
+		if ( ! $this->can_join_at_checkout( $user_id ) ) {
+			return false;
+		}
+
+		// Logged-in customers join with their account email, as on the form.
+		$user  = $user_id > 0 ? get_user_by( 'id', $user_id ) : false;
+		$email = $user && ! empty( $user->user_email ) ? (string) $user->user_email : (string) $order->get_billing_email();
+
+		if ( '' === $email ) {
+			return false;
+		}
+
+		// A guest order can't sign up an email that belongs to an account, so it can't change someone else's details.
+		if ( ! $user && email_exists( $email ) ) {
+			Atria_Connector_Logger::info( sprintf( 'Loyalty signup at checkout skipped for order #%s: the email belongs to an account, so they need to log in to join.', $order->get_order_number() ) );
+			return false;
+		}
+
+		$customer = array(
+			'first_name'    => (string) $order->get_billing_first_name(),
+			'last_name'     => (string) $order->get_billing_last_name(),
+			'email'         => $email,
+			'phone'         => (string) $order->get_billing_phone(),
+			'company'       => (string) $order->get_billing_company(),
+			'address_1'     => (string) $order->get_billing_address_1(),
+			'address_2'     => (string) $order->get_billing_address_2(),
+			'city'          => (string) $order->get_billing_city(),
+			'state'         => (string) $order->get_billing_state(),
+			'postcode'      => (string) $order->get_billing_postcode(),
+			'date_of_birth' => $user_id > 0 ? (string) get_user_meta( $user_id, Atria_Connector_Meta::USER_DATE_OF_BIRTH, true ) : '',
+		);
+
+		$customer = apply_filters( 'atria_connector_loyalty_checkout_data', $customer, $user_id, $order );
+
+		$order->update_meta_data( Atria_Connector_Meta::ORDER_LOYALTY_JOIN, 'yes' );
+		$order->add_order_note( __( 'Loyalty: the customer asked to join the loyalty program at checkout.', 'atria-connector' ) );
+		$order->save();
+
+		$this->queue_signup( $customer, $user_id );
+
+		return true;
+	}
+
+	/*
+	 *--------------------------------------------------------------------------------
 	 * Background sync.
 	 *--------------------------------------------------------------------------------
 	 */
@@ -670,9 +759,13 @@ class Atria_Connector_Loyalty_Public {
 				update_user_meta( $user_id, Atria_Connector_Meta::USER_CUSTOMER_ID, (string) $result['customer_id'] );
 			}
 
-			// Look them up now, so the member card is cached when they next visit.
-			Atria_Connector_Loyalty_Members::clear_cache( $user_id );
-			Atria_Connector_Loyalty_Members::get( $user );
+			// Look them up now, so their points are saved for when they next visit.
+			$member = Atria_Connector_Loyalty_Members::get( $user, true );
+
+			// Already a member with points: start their history with what they had.
+			if ( Atria_Connector_Loyalty_Log::add_import( $user_id, isset( $customer['email'] ) ? $customer['email'] : '', $member ) ) {
+				Atria_Connector_Logger::info( sprintf( 'Loyalty signup %s: existing balance of %d points added to the loyalty log (user #%d).', $label, $member['balance'], $user_id ) );
+			}
 
 			delete_user_meta( $user_id, Atria_Connector_Meta::USER_LOYALTY_PENDING );
 		}
@@ -887,6 +980,12 @@ class Atria_Connector_Loyalty_Public {
 	 */
 	private function get_member_html( $user, $member ) {
 		$this->enqueue_styles();
+
+		// An Atria member seen here for the first time (e.g. they made a store account without the signup form):
+		// start their history with the points they already had. Once only, so this is a meta check after that.
+		if ( Atria_Connector_Loyalty_Log::add_import( $user->ID, $user->user_email, $member ) ) {
+			Atria_Connector_Logger::info( sprintf( 'Existing balance of %d points added to the loyalty log (user #%d).', $member['balance'], $user->ID ) );
+		}
 
 		$customer   = new WC_Customer( $user->ID );
 		$first_name = $customer->get_billing_first_name() ? $customer->get_billing_first_name() : $user->first_name;

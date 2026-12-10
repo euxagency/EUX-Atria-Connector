@@ -469,6 +469,84 @@ class SyncQueueTest extends Test_Case {
 		$this->assertSame( array(), $this->queue->rows );
 	}
 
+	/* ---------- An existing member's points go in the loyalty log ---------- */
+
+	private function signed_up( $member ) {
+		$this->connect();
+		$this->signup();
+		Fake_WP::$users  = array( 7 );
+		Fake_WP::$member = $member;
+		Fake_WP::respond( 200, array( 'customer_id' => 'ATR-9', 'created' => false ) );
+
+		( new Atria_Connector_Loyalty_Public() )->sync_signup( 'abc' );
+
+		return array_values( $this->loyalty_log->rows );
+	}
+
+	public function test_an_existing_balance_is_imported_once_after_signup() {
+		$rows = $this->signed_up( array( 'barcode' => 'B1', 'balance' => 350 ) );
+
+		$this->assertCount( 1, $rows );
+		$this->assertSame( 'Points imported from existing loyalty account', $rows[0]['activity'] );
+		$this->assertSame( array( 350, 0, 350 ), array( $rows[0]['points_earned'], $rows[0]['points_redeemed'], $rows[0]['balance'] ) );
+		$this->assertSame( Atria_Connector_Loyalty_Log::SOURCE_IMPORT, $rows[0]['source'] );
+		$this->assertSame( 'Member@Example.test', $rows[0]['email'] );
+		$this->assertSame( 'yes', Fake_WP::$user_meta[7][ Atria_Connector_Meta::USER_POINTS_IMPORTED ] );
+	}
+
+	public function test_signing_up_again_does_not_import_again() {
+		$this->signed_up( array( 'barcode' => 'B1', 'balance' => 350 ) );
+
+		$this->signup();
+		Fake_WP::respond( 200, array( 'customer_id' => 'ATR-9', 'created' => false ) );
+		( new Atria_Connector_Loyalty_Public() )->sync_signup( 'abc' );
+
+		$this->assertCount( 1, $this->loyalty_log->rows );
+	}
+
+	public function test_a_negative_balance_is_imported_as_redeemed() {
+		$rows = $this->signed_up( array( 'barcode' => 'B1', 'balance' => -20 ) );
+
+		$this->assertSame( array( 0, 20, -20 ), array( $rows[0]['points_earned'], $rows[0]['points_redeemed'], $rows[0]['balance'] ) );
+	}
+
+	public function test_a_new_member_with_no_points_has_nothing_imported_and_is_not_checked_again() {
+		$this->assertSame( array(), $this->signed_up( array( 'barcode' => 'B1', 'balance' => 0 ) ) );
+		$this->assertSame( 'yes', Fake_WP::$user_meta[7][ Atria_Connector_Meta::USER_POINTS_IMPORTED ] );
+	}
+
+	public function test_when_atria_gives_no_balance_it_is_tried_at_the_next_signup() {
+		$this->assertSame( array(), $this->signed_up( array( 'barcode' => 'B1', 'balance' => null ) ) );
+		$this->assertArrayNotHasKey( Atria_Connector_Meta::USER_POINTS_IMPORTED, Fake_WP::$user_meta[7] );
+	}
+
+	public function test_not_a_member_has_nothing_imported() {
+		$this->assertSame( array(), $this->signed_up( null ) );
+	}
+
+	public function test_a_guest_signup_has_nothing_imported() {
+		$this->connect();
+		$this->signup( 0 );
+		Fake_WP::$member = array( 'barcode' => 'B1', 'balance' => 350 );
+		Fake_WP::respond( 200, array( 'customer_id' => 'ATR-9' ) );
+
+		( new Atria_Connector_Loyalty_Public() )->sync_signup( 'abc' );
+
+		$this->assertSame( array(), $this->loyalty_log->rows );
+	}
+
+	public function test_a_failed_signup_imports_nothing() {
+		$this->connect();
+		$this->signup();
+		Fake_WP::$users  = array( 7 );
+		Fake_WP::$member = array( 'barcode' => 'B1', 'balance' => 350 );
+		Fake_WP::fail_transport();
+
+		( new Atria_Connector_Loyalty_Public() )->sync_signup( 'abc' );
+
+		$this->assertSame( array(), $this->loyalty_log->rows );
+	}
+
 	public function test_a_queue_row_without_data_is_removed() {
 		$this->connect();
 		( new Atria_Connector_Loyalty_Public() )->register_hooks();

@@ -15,15 +15,16 @@
 	--atria-connector-good: #1a9a4b;
 	--atria-connector-bad: #d03b3b;
 	--atria-connector-bad-text: #a32626;
-	--atria-connector-good-soft: rgba(26, 154, 75, .1);
-	--atria-connector-bad-soft: rgba(208, 59, 59, .1);
+	--atria-connector-good-soft: rgba(26, 154, 75, 0.1);
+	--atria-connector-bad-soft: rgba(208, 59, 59, 0.1);
 	--atria-connector-warn-text: #8a5300;
-	--atria-connector-warn-soft: rgba(224, 138, 30, .14);
+	--atria-connector-warn-soft: rgba(224, 138, 30, 0.14);
 	--atria-connector-soft-on-ink: #b4b4bd;
-	--atria-connector-skeleton-on-ink: rgba(255, 255, 255, .12);
+	--atria-connector-skeleton-on-ink: rgba(255, 255, 255, 0.12);
 
 	/* Type scale, shared by every Atria Connector page. */
-	--atria-connector-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen-Sans, Ubuntu, Cantarell, "Helvetica Neue", sans-serif;
+	--atria-connector-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen-Sans, Ubuntu, Cantarell,
+		"Helvetica Neue", sans-serif;
 	--atria-connector-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
 	--atria-connector-text-2xs: 10px;
 	--atria-connector-text-xs: 11px;
@@ -47,9 +48,9 @@
 	--atria-connector-leading-snug: 1.35;
 	--atria-connector-leading-normal: 1.55;
 
-	--atria-connector-tracking-tighter: -.035em;
-	--atria-connector-tracking-tight: -.02em;
-	--atria-connector-tracking-caps: .09em;
+	--atria-connector-tracking-tighter: -0.035em;
+	--atria-connector-tracking-tight: -0.02em;
+	--atria-connector-tracking-caps: 0.09em;
 
 	/* Buttons and inputs. */
 	--atria-connector-btn-primary-color: var(--atria-connector-ink);
@@ -61,11 +62,47 @@
 }
 
 /* Confirm dialogs. WP renders modals outside the app container, so these aren't scoped to .atria-connector-app. */
-.atria-connector-confirm { font-family: var(--atria-connector-font); color: var(--atria-connector-ink-2); }
-.atria-connector-confirm .components-modal__header-heading { color: var(--atria-connector-ink); font-size: var(--atria-connector-text-xl); font-weight: var(--atria-connector-weight-medium); }
-.atria-connector-confirm p { margin: 0 0 12px; font-size: var(--atria-connector-text-md); line-height: var(--atria-connector-leading-normal); }
-.atria-connector-confirm strong { color: var(--atria-connector-ink); font-weight: var(--atria-connector-weight-medium); }
-.atria-connector-confirm-summary { margin: 16px 0 0; padding: 12px 14px; border: 1px solid var(--atria-connector-line); border-radius: 8px; background: var(--atria-connector-soft); list-style: none; font-size: var(--atria-connector-text-base); }
-.atria-connector-confirm-summary li { display: flex; gap: 12px; margin: 0; padding: 4px 0; color: var(--atria-connector-ink); }
-.atria-connector-confirm-summary span { flex: 0 0 96px; color: var(--atria-connector-muted); }
-.atria-connector-confirm-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 24px; }
+.atria-connector-confirm {
+	font-family: var(--atria-connector-font);
+	color: var(--atria-connector-ink-2);
+}
+.atria-connector-confirm .components-modal__header-heading {
+	color: var(--atria-connector-ink);
+	font-size: var(--atria-connector-text-xl);
+	font-weight: var(--atria-connector-weight-medium);
+}
+.atria-connector-confirm p {
+	margin: 0 0 12px;
+	font-size: var(--atria-connector-text-md);
+	line-height: var(--atria-connector-leading-normal);
+}
+.atria-connector-confirm strong {
+	color: var(--atria-connector-ink);
+	font-weight: var(--atria-connector-weight-medium);
+}
+.atria-connector-confirm-summary {
+	margin: 16px 0 0;
+	padding: 12px 14px;
+	border: 1px solid var(--atria-connector-line);
+	border-radius: 8px;
+	background: var(--atria-connector-soft);
+	list-style: none;
+	font-size: var(--atria-connector-text-base);
+}
+.atria-connector-confirm-summary li {
+	display: flex;
+	gap: 12px;
+	margin: 0;
+	padding: 4px 0;
+	color: var(--atria-connector-ink);
+}
+.atria-connector-confirm-summary span {
+	flex: 0 0 96px;
+	color: var(--atria-connector-muted);
+}
+.atria-connector-confirm-actions {
+	display: flex;
+	justify-content: flex-end;
+	gap: 8px;
+	margin-top: 24px;
+}

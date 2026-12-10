@@ -36,6 +36,15 @@ const SyncActivitySkeleton = () => (
             </Card>
         </section>
 
+        {/* Activity chart */}
+        <Card className="atria-connector-card atria-connector-activity">
+            <CardBody>
+                <h2 className="atria-connector-h2">{__('Activity', 'atria-connector')}</h2>
+                <Skeleton className="atria-connector-skeleton-line w-1/4" />
+                <Skeleton className="h-[280px] mt-6 mb-0" />
+            </CardBody>
+        </Card>
+
         {/* Stat strip */}
         <Card className="atria-connector-card atria-connector-tiles">
             {[
@@ -50,15 +59,6 @@ const SyncActivitySkeleton = () => (
                     <Skeleton className="atria-connector-skeleton-line mb-0 w-3/4" />
                 </div>
             ))}
-        </Card>
-
-        {/* Activity chart */}
-        <Card className="atria-connector-card atria-connector-activity">
-            <CardBody>
-                <h2 className="atria-connector-h2">{__('Activity', 'atria-connector')}</h2>
-                <Skeleton className="atria-connector-skeleton-line w-1/4" />
-                <Skeleton className="h-[280px] mt-6 mb-0" />
-            </CardBody>
         </Card>
 
         {/* Collapsed sections */}

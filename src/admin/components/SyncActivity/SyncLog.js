@@ -14,6 +14,7 @@ import {
     SEARCH_DEBOUNCE_MS,
 } from '../Constants';
 import useDebouncedValue from '../../hooks/useDebouncedValue';
+import FieldTooltip from '../components/FieldTooltip';
 import { formatNumber, logSearchState, logsQuery, logPagination, payloadJson } from './utils';
 
 const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
@@ -127,7 +128,7 @@ const SyncLog = ({ open, reloadKey }) => {
         },
         {
             id: 'entity',
-            label: __('Type', 'atria-connector'),
+            label: __('Entity', 'atria-connector'),
             enableSorting: false,
             elements: SYNC_LOG_ENTITIES.map(({ value, label }) => ({ value, label })),
             filterBy: { operators: ['is'] },
@@ -171,6 +172,13 @@ const SyncLog = ({ open, reloadKey }) => {
         {
             id: 'reference',
             label: __('Reference', 'atria-connector'),
+            // Short header, with what the reference is in a tooltip.
+            header: (
+                <span className="atria-connector-header-help">
+                    {__('Reference', 'atria-connector')}
+                    <FieldTooltip text={__('Order ID, customer email or product SKU', 'atria-connector')} />
+                </span>
+            ),
             enableSorting: false,
             render: ({ item }) => (item.reference ? <b className="atria-connector-num">{item.reference}</b> : '-'),
         },
@@ -224,7 +232,7 @@ const SyncLog = ({ open, reloadKey }) => {
                     paginationInfo={paginationInfo}
                     getItemId={getItemId}
                     isLoading={loading}
-                    searchLabel={__('Search reference', 'atria-connector')}
+                    searchLabel={__('Search order ID, email or SKU', 'atria-connector')}
                     defaultLayouts={{ table: {} }}
                     empty={
                         <p className="atria-connector-empty">

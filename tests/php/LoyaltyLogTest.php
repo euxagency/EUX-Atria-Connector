@@ -85,6 +85,32 @@ class LoyaltyLogTest extends Test_Case {
 		$this->assertEqualsWithDelta( time(), strtotime( $rows[0]['created_at'] . ' UTC' ), 5 );
 	}
 
+	/* ---------- Importing an existing balance ---------- */
+
+	public function test_an_existing_balance_is_imported_once() {
+		$rows = Atria_Connector_Loyalty_Log::add_import( self::USER_ID, self::EMAIL, array( 'balance' => 350 ) );
+
+		$this->assertSame( 'Points imported from existing loyalty account', $rows[0]['activity'] );
+		$this->assertSame( 350, $rows[0]['balance'] );
+		$this->assertSame( array(), Atria_Connector_Loyalty_Log::add_import( self::USER_ID, self::EMAIL, array( 'balance' => 350 ) ) );
+		$this->assertCount( 1, $this->rows() );
+	}
+
+	public function test_no_import_when_the_member_already_has_history() {
+		$this->add( array( 'points_earned' => 10, 'balance' => 360 ) ); // e.g. Supabase sent an in-store row first.
+
+		$this->assertSame( array(), Atria_Connector_Loyalty_Log::add_import( self::USER_ID, self::EMAIL, array( 'balance' => 360 ) ) );
+		$this->assertCount( 1, $this->rows() );
+		$this->assertSame( 'yes', Fake_WP::$user_meta[ self::USER_ID ][ Atria_Connector_Meta::USER_POINTS_IMPORTED ], 'Not checked again.' );
+	}
+
+	public function test_no_import_without_a_balance_or_a_member() {
+		$this->assertSame( array(), Atria_Connector_Loyalty_Log::add_import( self::USER_ID, self::EMAIL, array( 'balance' => null ) ) );
+		$this->assertSame( array(), Atria_Connector_Loyalty_Log::add_import( self::USER_ID, self::EMAIL, null ) );
+		$this->assertSame( array(), Atria_Connector_Loyalty_Log::add_import( 0, self::EMAIL, array( 'balance' => 50 ) ) );
+		$this->assertArrayNotHasKey( self::USER_ID, Fake_WP::$user_meta, 'Tried again next time.' );
+	}
+
 	/* ---------- Tabs and pages ---------- */
 
 	private function history() {
@@ -223,6 +249,27 @@ class LoyaltyLogTest extends Test_Case {
 		$this->assertCount( 2, $this->rows() );
 	}
 
+	public function test_the_request_is_logged_exactly_as_sent() {
+		$this->member_exists();
+		$sent = array( 'email' => self::EMAIL, 'points_earned' => 90, 'points_redeemed' => 280, 'balance' => -190, 'activity' => 'Order #142138', 'order_id' => 142138 );
+
+		$this->create( $sent );
+
+		$entry = array_values( array_filter( Fake_WP::$logs, fn( $e ) => 'info' === $e['level'] ) )[0];
+		$this->assertSame( 'Loyalty log API request: 2 row(s) added.', $entry['message'] );
+		$this->assertSame( array( 'request' => $sent ), $entry['context'], 'What was sent, not the rows worked out from it.' );
+	}
+
+	public function test_a_refused_request_is_logged_with_what_was_sent() {
+		$sent = array( 'email' => 'nobody@example.test', 'points_earned' => 5 );
+
+		$this->create( $sent );
+
+		$entry = array_values( array_filter( Fake_WP::$logs, fn( $e ) => 'warning' === $e['level'] ) )[0];
+		$this->assertSame( 'Loyalty log API request refused: No customer account has this email.', $entry['message'] );
+		$this->assertSame( array( 'request' => $sent ), $entry['context'] );
+	}
+
 	public function test_the_api_clears_the_members_cached_balance() {
 		$this->member_exists();
 
@@ -239,6 +286,7 @@ class LoyaltyLogTest extends Test_Case {
 		$rows = $this->create( array( 'email' => self::EMAIL, 'points_earned' => 5 ) )->get_data()['data']['logs'];
 
 		$this->assertSame( array( self::USER_ID ), Atria_Connector_Loyalty_Members::$looked_up );
+		$this->assertSame( array( self::USER_ID ), Atria_Connector_Loyalty_Members::$fresh, 'From Atria, not the saved points.' );
 		$this->assertSame( 205, $rows[0]['balance'] );
 	}
 

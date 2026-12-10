@@ -101,7 +101,7 @@ const Settings = () => {
                         </div>
                     )}
 
-                    {/* Sign in form. Connecting again replaces the stored token. */}
+                    {/* Sign in form. Only usable while disconnected. */}
                     {!loading && (
                         <div className="max-w-xl">
                             {connected && (
@@ -117,31 +117,36 @@ const Settings = () => {
                                 </p>
                             )}
 
-                            <CustomInput
+                                                        <CustomInput
                                 label={__('Email', 'atria-connector')}
                                 type="email"
                                 value={email}
                                 onChange={setEmail}
+                                disabled={connected || saving}
                             />
                             <CustomInput
                                 label={__('Password', 'atria-connector')}
                                 type="password"
                                 autoComplete="current-password"
-                                value={password}
+                                value={connected ? '' : password}
+                                placeholder={connected ? '••••••••' : ''}
                                 onChange={setPassword}
+                                disabled={connected || saving}
                             />
-                            <Button
-                                variant="primary"
-                                disabled={!canConnect}
-                                onClick={handleConnect}
-                                className="atria-connector-button flex items-center gap-2"
-                            >
-                                {saving
-                                    ? __('Connecting...', 'atria-connector')
-                                    : __('Connect', 'atria-connector')
-                                }
-                                {saving && <Spinner style={{ width: 16, height: 16, margin: 0 }} />}
-                            </Button>
+                            {!connected && (
+                                <Button
+                                    variant="primary"
+                                    disabled={!canConnect}
+                                    onClick={handleConnect}
+                                    className="atria-connector-button flex items-center gap-2"
+                                >
+                                    {saving
+                                        ? __('Connecting...', 'atria-connector')
+                                        : __('Connect', 'atria-connector')
+                                    }
+                                    {saving && <Spinner style={{ width: 16, height: 16, margin: 0 }} />}
+                                </Button>
+                            )}
                         </div>
                     )}
                 </CardBody>

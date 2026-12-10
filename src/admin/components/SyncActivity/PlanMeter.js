@@ -4,7 +4,7 @@ import { useState, useEffect } from '@wordpress/element';
 import { SYNC_PLANS } from '../Constants';
 import { formatNumber, formatMoney, prefersReducedMotion } from './utils';
 
-const PlanMeter = ({ billable, planIndex }) => {
+const PlanMeter = ({ billable, planIndex, plans = SYNC_PLANS }) => {
     const [grown, setGrown] = useState(prefersReducedMotion);
 
     // Start empty, then let the fills grow in.
@@ -18,13 +18,15 @@ const PlanMeter = ({ billable, planIndex }) => {
         return () => window.cancelAnimationFrame(frame);
     }, []);
 
-    const last = SYNC_PLANS.length - 1;
+    const last = plans.length - 1;
 
     return (
         <div className="atria-connector-meter">
-            {SYNC_PLANS.map((plan, index) => {
-                const lower = index > 0 ? SYNC_PLANS[index - 1].limit : 0;
-                const width = Math.max(0, Math.min(1, (billable - lower) / Math.max(1, plan.limit - lower))) * 100;
+            {plans.map((plan, index) => {
+                const lower = index > 0 ? plans[index - 1].limit : 0;
+                // The last plan has no limit: its bar fills over the same number of events as the one below it.
+                const upper = index === last ? lower + Math.max(1, lower - (index > 1 ? plans[index - 2].limit : 0)) : plan.limit;
+                const width = Math.max(0, Math.min(1, (billable - lower) / Math.max(1, upper - lower))) * 100;
                 const range = index === last
                     ? sprintf(
                         /* translators: %s: lowest number of events in the top tier. */

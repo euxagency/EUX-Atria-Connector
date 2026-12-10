@@ -11,7 +11,7 @@
 
 /**
  * Looks up a customer's loyalty membership in Atria (barcode and points), and works out the points
- * they can spend. 
+ * they can spend.
  *
  * @since      2.0.0
  * @package    Atria_Connector
@@ -21,9 +21,11 @@
 class Atria_Connector_Loyalty_Members {
 
 	/**
-	 * Transient prefix and lifetime for a member's Atria lookup.
-	 * Kept for a whole visit: it's cleared when the balance changes
-	 * (an order's points synced, a loyalty signup, the check when placing an order with points).
+	 * Transient prefix and lifetime for a member's Atria lookup, for customers without saved points
+	 * (e.g. not a member).
+	 *
+	 * Cleared when the balance changes (an order's points synced, a loyalty signup,
+	 * the check when placing an order with points).
 	 */
 	const CACHE_PREFIX = ATRIA_CONNECTOR_OPTION_PREFIX . 'member_';
 	const CACHE_TTL    = 12 * HOUR_IN_SECONDS;
@@ -35,20 +37,34 @@ class Atria_Connector_Loyalty_Members {
 	const RETRY_WAIT        = 5 * MINUTE_IN_SECONDS;
 
 	/**
-	 * Get a customer's loyalty membership from Atria (cached).
+	 * Get a customer's loyalty membership.
 	 * A member is an Atria customer with a barcode.
 	 *
 	 * @since    2.0.0
-	 * @param    WP_User $user  The customer.
+	 * @param    WP_User $user   The customer.
+	 * @param    bool    $fresh  Ask Atria, not the saved points or the cache.
 	 * @return   array|null  { barcode, allocation_points, redemption_points, balance } (points are null
 	 *                       when Atria can't be reached), or null when they aren't a member.
 	 */
-	public static function get( $user ) {
+	public static function get( $user, $fresh = false ) {
 		$cache_key = self::CACHE_PREFIX . $user->ID;
-		$cached    = get_transient( $cache_key );
 
-		if ( is_array( $cached ) ) {
-			return $cached['member'];
+		// Atria lookup is only asked the first time (or when $fresh: placing an order with points, after a signup).
+		// Otherwise, read from the points Supabase saves in user meta when it has them; or from cache.
+		if ( $fresh ) {
+			delete_transient( $cache_key );
+		} else {
+			$saved = self::get_saved( $user->ID );
+
+			if ( null !== $saved ) {
+				return $saved;
+			}
+
+			$cached = get_transient( $cache_key );
+
+			if ( is_array( $cached ) ) {
+				return $cached['member'];
+			}
 		}
 
 		$customer = Atria_Connector_Supabase::lookup_customer( $user->user_email );
@@ -62,8 +78,8 @@ class Atria_Connector_Loyalty_Members {
 				return null;
 			}
 
-			// Atria can't be reached: the saved barcode without points. 
-            // Not cached, so it's tried again
+			// Atria can't be reached: the saved barcode without points.
+			// Not cached, so it's tried again
 			// after a short wait (prevent the warm-up retrying on every page).
 			set_transient( self::RETRY_WAIT_PREFIX . $user->ID, 1, self::RETRY_WAIT );
 
@@ -96,6 +112,7 @@ class Atria_Connector_Loyalty_Members {
 			);
 
 			update_user_meta( $user->ID, Atria_Connector_Meta::USER_BARCODE, $barcode );
+			self::save( $user->ID, $member );
 		}
 
 		if ( ! empty( $customer['id'] ) ) {
@@ -105,6 +122,55 @@ class Atria_Connector_Loyalty_Members {
 		set_transient( $cache_key, array( 'member' => $member ), self::CACHE_TTL );
 
 		return $member;
+	}
+
+	/**
+	 * The member from the saved points: needs the barcode and a balance; the lifetime totals are null when
+	 * they weren't saved.
+	 *
+	 * @since    2.1.0
+	 * @param    int $user_id  User id.
+	 * @return   array|null  As get(), or null when nothing usable is saved.
+	 */
+	public static function get_saved( $user_id ) {
+		$barcode = (string) get_user_meta( $user_id, Atria_Connector_Meta::USER_BARCODE, true );
+		$balance = self::saved_points( $user_id, Atria_Connector_Meta::USER_ATRIA_BALANCE );
+
+		if ( '' === $barcode || null === $balance ) {
+			return null;
+		}
+
+		return array(
+			'barcode'           => $barcode,
+			'allocation_points' => self::saved_points( $user_id, Atria_Connector_Meta::USER_ATRIA_ALLOCATION_POINTS ),
+			'redemption_points' => self::saved_points( $user_id, Atria_Connector_Meta::USER_ATRIA_REDEMPTION_POINTS ),
+			'balance'           => $balance,
+		);
+	}
+
+	/**
+	 * A saved points value, or null when it's missing or not a number.
+	 *
+	 * @param int    $user_id User id.
+	 * @param string $key     Meta key.
+	 * @return int|null
+	 */
+	private static function saved_points( $user_id, $key ) {
+		$value = get_user_meta( $user_id, $key, true );
+
+		return is_numeric( $value ) ? (int) $value : null;
+	}
+
+	/**
+	 * Save the points from a lookup in the same meta Supabase uses, so the next visit doesn't ask Atria.
+	 *
+	 * @param int   $user_id User id.
+	 * @param array $member  From the lookup.
+	 */
+	private static function save( $user_id, $member ) {
+		update_user_meta( $user_id, Atria_Connector_Meta::USER_ATRIA_ALLOCATION_POINTS, $member['allocation_points'] );
+		update_user_meta( $user_id, Atria_Connector_Meta::USER_ATRIA_REDEMPTION_POINTS, $member['redemption_points'] );
+		update_user_meta( $user_id, Atria_Connector_Meta::USER_ATRIA_BALANCE, $member['balance'] );
 	}
 
 	/**
@@ -118,14 +184,15 @@ class Atria_Connector_Loyalty_Members {
 	}
 
 	/**
-	 * Whether a customer's lookup should be warmed: nothing cached, and Atria didn't just fail.
+	 * Whether a customer's lookup should be warmed: no saved points, nothing cached, and Atria didn't just fail.
 	 *
 	 * @since    2.0.0
 	 * @param    int $user_id  User id.
 	 * @return   bool
 	 */
 	public static function needs_warm( $user_id ) {
-		return false === get_transient( self::CACHE_PREFIX . $user_id )
+		return null === self::get_saved( $user_id )
+			&& false === get_transient( self::CACHE_PREFIX . $user_id )
 			&& false === get_transient( self::RETRY_WAIT_PREFIX . $user_id );
 	}
 

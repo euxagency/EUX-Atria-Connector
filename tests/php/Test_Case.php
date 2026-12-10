@@ -19,11 +19,20 @@ abstract class Test_Case extends TestCase {
 		parent::setUp();
 		Fake_WP::reset();
 		$this->queue = new Memory_Sync_Queue_Store();
-		Atria_Connector_Sync_Queue::set_store( $this->queue );
-		Atria_Connector_Sync_Queue::reset_handlers();
+		self::set_private( Atria_Connector_Sync_Queue::class, 'store', $this->queue );
+		self::set_private( Atria_Connector_Sync_Queue::class, 'handlers', array() );
 		$this->loyalty_log = new Memory_Loyalty_Log_Store();
-		Atria_Connector_Loyalty_Log::set_store( $this->loyalty_log );
+		self::set_private( Atria_Connector_Loyalty_Log::class, 'store', $this->loyalty_log );
 		Atria_Connector_Loyalty_Members::$looked_up = array();
+		Atria_Connector_Loyalty_Members::$fresh     = array();
+	}
+
+	/**
+	 * Set a private static property, so the plugin needs no code only for tests
+	 * (e.g. rows kept in memory instead of the database table).
+	 */
+	private static function set_private( $class, $property, $value ) {
+		( new ReflectionProperty( $class, $property ) )->setValue( null, $value );
 	}
 
 	/** The one sync queue row, failing if there isn't exactly one. */

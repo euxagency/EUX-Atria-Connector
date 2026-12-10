@@ -10,16 +10,13 @@
  */
 
 /**
- * Keeps order transactions and loyalty sign-ups that failed to send (e.g. the API was down or timed out),
+ * Keeps order transactions and loyalty sign-ups that failed to send,
  * retries them on a schedule, and lets the dashboard list, retry and remove them.
  *
- * The API's own log only has what reached it, so failures that never got there are kept here.
- *
- * One row per thing to send (an order, or a customer email). Each failure adds an attempt and sets
- * the next try from RETRY_DELAYS. When the retries run out, or the error won't fix itself (e.g. a
+ * One row per thing to send (an order number, or a customer email). Each failure adds an attempt and sets
+ * the next try from RETRY_DELAYS. 
+ * When the retries run out, or the error won't fix itself (e.g. a
  * validation error), the row needs attention: only a manual retry sends it again.
- *
- * How each type is sent lives with its feature (orders, loyalty), which registers a handler.
  *
  * @since      2.1.0
  * @package    Atria_Connector
@@ -115,7 +112,7 @@ class Atria_Connector_Sync_Queue {
 	}
 
 	/**
-	 * The store rows are kept in (the database table, unless a test set another).
+	 * The store rows are kept in: the database table.
 	 *
 	 * @since    2.1.0
 	 * @return   Atria_Connector_Sync_Queue_Store
@@ -128,16 +125,6 @@ class Atria_Connector_Sync_Queue {
 	}
 
 	/**
-	 * Use another store, e.g. in memory for tests. Null goes back to the database table.
-	 *
-	 * @since    2.1.0
-	 * @param    Atria_Connector_Sync_Queue_Store|null $store  Store.
-	 */
-	public static function set_store( $store ) {
-		self::$store = $store;
-	}
-
-	/**
 	 * Register how rows of a type are sent.
 	 *
 	 * @since    2.1.0
@@ -146,15 +133,6 @@ class Atria_Connector_Sync_Queue {
 	 */
 	public static function register_handler( $type, $handler ) {
 		self::$handlers[ $type ] = $handler;
-	}
-
-	/**
-	 * Remove every handler (for tests).
-	 *
-	 * @since    2.1.0
-	 */
-	public static function reset_handlers() {
-		self::$handlers = array();
 	}
 
 	/**

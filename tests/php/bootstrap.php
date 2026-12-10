@@ -200,6 +200,15 @@ class WP_REST_Request implements ArrayAccess {
 		return $this->params[ $key ] ?? null;
 	}
 
+	// The params stand in for the JSON body.
+	public function get_json_params() {
+		return $this->params;
+	}
+
+	public function get_body_params() {
+		return array();
+	}
+
 	// URL params like $request['id'], as WP_REST_Request allows.
 	public function offsetExists( $key ): bool {
 		return isset( $this->params[ $key ] );
@@ -336,7 +345,21 @@ function get_user_by( $field, $value ) {
 		$id = Fake_WP::$emails[ strtolower( (string) $value ) ] ?? 0;
 		return $id ? (object) array( 'ID' => $id, 'user_email' => $value ) : false;
 	}
-	return in_array( (int) $value, Fake_WP::$users, true ) ? (object) array( 'ID' => (int) $value ) : false;
+	if ( ! in_array( (int) $value, Fake_WP::$users, true ) ) {
+		return false;
+	}
+	$email = array_search( (int) $value, Fake_WP::$emails, true );
+	return (object) array( 'ID' => (int) $value, 'user_email' => false === $email ? '' : $email );
+}
+
+function email_exists( $email ) {
+	return Fake_WP::$emails[ strtolower( (string) $email ) ] ?? false;
+}
+
+if ( ! function_exists( 'apply_filters' ) ) {
+	function apply_filters( $hook, $value, ...$args ) {
+		return $value;
+	}
 }
 
 function wp_generate_password( $length = 12, $special_chars = true, $extra_special_chars = false ) {
@@ -464,6 +487,7 @@ class Fake_Order {
 	public $saves = 0;
 
 	private $id;
+	private $billing;
 	private $customer_id;
 	private $items;
 	private $discount_total;
@@ -476,6 +500,15 @@ class Fake_Order {
 		$this->discount_total = $args['discount_total'] ?? 0;
 		$this->discount_tax   = $args['discount_tax'] ?? 0;
 		$this->meta           = $args['meta'] ?? array();
+		$this->billing        = $args['billing'] ?? array();
+	}
+
+	/** get_billing_first_name(), get_billing_phone() etc. from the billing args. */
+	public function __call( $name, $arguments ) {
+		if ( str_starts_with( $name, 'get_billing_' ) ) {
+			return $this->billing[ substr( $name, strlen( 'get_billing_' ) ) ] ?? '';
+		}
+		throw new BadMethodCallException( $name );
 	}
 
 	public function get_id() {
@@ -487,7 +520,7 @@ class Fake_Order {
 	}
 
 	public function get_billing_email() {
-		return 'jo@example.test';
+		return $this->billing['email'] ?? 'jo@example.test';
 	}
 
 	public function get_edit_order_url() {
@@ -540,8 +573,14 @@ class Atria_Connector_Loyalty_Members {
 	/** @var int[] Users looked up. */
 	public static $looked_up = array();
 
-	public static function get( $user ) {
+	/** @var int[] Users looked up with $fresh. */
+	public static $fresh = array();
+
+	public static function get( $user, $fresh = false ) {
 		self::$looked_up[] = $user->ID;
+		if ( $fresh ) {
+			self::$fresh[] = $user->ID;
+		}
 		return Fake_WP::$member;
 	}
 }
@@ -555,6 +594,7 @@ require_once ATRIA_CONNECTOR_PLUGIN_DIR . 'includes/class-atria-connector-sync-q
 require_once ATRIA_CONNECTOR_PLUGIN_DIR . 'includes/class-atria-connector-loyalty-log.php';
 require_once ATRIA_CONNECTOR_PLUGIN_DIR . 'includes/class-atria-connector-orders.php';
 require_once ATRIA_CONNECTOR_PLUGIN_DIR . 'public/class-atria-connector-loyalty-public.php';
+require_once ATRIA_CONNECTOR_PLUGIN_DIR . 'public/class-atria-connector-loyalty-checkout.php';
 require_once ATRIA_CONNECTOR_PLUGIN_DIR . 'admin/class-atria-connector-admin.php';
 
 /**

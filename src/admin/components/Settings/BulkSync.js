@@ -1,5 +1,5 @@
 import { __, _n, sprintf } from '@wordpress/i18n';
-import { useState, useEffect } from '@wordpress/element';
+import { useState } from '@wordpress/element';
 import { Button, Card, CardBody, Notice, RadioControl, ToggleControl, Spinner } from '@wordpress/components';
 import apiFetch from '@wordpress/api-fetch';
 
@@ -20,7 +20,9 @@ import {
     runBulkSync,
 } from './utils';
 import Skeleton from '../components/Skeleton';
+import FieldTooltip from '../components/FieldTooltip';
 import ConfirmModal from '../components/ConfirmModal';
+import useLeaveWarning from '../../hooks/useLeaveWarning';
 
 // The heading above the result: progress while running, then how it ended, in products fetched from Atria.
 const resultHeading = (result) => {
@@ -60,29 +62,20 @@ const resultHeading = (result) => {
 const BulkSync = ({ loading, connected, showSuccess, showError }) => {
     const [mode, setMode] = useState(BULK_SYNC_DEFAULTS.mode);
     const [isEcommerce, setIsEcommerce] = useState(BULK_SYNC_DEFAULTS.is_ecommerce);
+    const [manageStock, setManageStock] = useState(BULK_SYNC_DEFAULTS.manage_stock);
     const [fields, setFields] = useState(BULK_SYNC_DEFAULTS.fields);
     const [syncing, setSyncing] = useState(false);
     const [result, setResult] = useState(null);
     const [requestError, setRequestError] = useState('');
     const [confirming, setConfirming] = useState(false);
 
-    // Leaving the page drops the request and its result, so ask first while a sync runs.
-    useEffect(() => {
-        if (!syncing) {
-            return undefined;
-        }
-        const warn = (event) => {
-            event.preventDefault();
-            event.returnValue = '';
-        };
-        window.addEventListener('beforeunload', warn);
-        return () => window.removeEventListener('beforeunload', warn);
-    }, [syncing]);
+    // Leaving the page stops the sync (the next batch is never asked for), so ask first while it runs.
+    useLeaveWarning(syncing);
 
     const toggleField = (key) => setFields((current) => ({ ...current, [key]: !current[key] }));
     const setAllFields = (value) => setFields(allFields(value));
 
-    const enabledFields = enabledFieldKeys(fields);
+    const enabledFields = enabledFieldKeys(fields, manageStock);
     const canSync = connected && enabledFields.length > 0 && !syncing;
 
     // Run the bulk sync: the API syncs one page of batch_size products per request,
@@ -106,6 +99,7 @@ const BulkSync = ({ loading, connected, showSuccess, showError }) => {
                         batch_size: BULK_SYNC_DEFAULTS.batch_size,
                         skip,
                         is_ecommerce: isEcommerce,
+                        manage_stock: manageStock,
                         fields: enabledFields,
                     },
                 });
@@ -200,6 +194,14 @@ const BulkSync = ({ loading, connected, showSuccess, showError }) => {
                         checked={isEcommerce}
                         onChange={setIsEcommerce}
                     />
+                    <div className="mt-3">
+                        <ToggleControl
+                            __nextHasNoMarginBottom
+                            label={__('Allow managing stock', 'atria-connector')}
+                            checked={manageStock}
+                            onChange={setManageStock}
+                        />
+                    </div>
                 </div>
 
                 {/* Fields to sync */}
@@ -219,15 +221,26 @@ const BulkSync = ({ loading, connected, showSuccess, showError }) => {
                         {__('Fields that are off are left as they are in WooCommerce.', 'atria-connector')}
                     </p>
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-3">
-                        {BULK_SYNC_FIELDS.map(({ key, label }) => (
-                            <ToggleControl
-                                key={key}
-                                __nextHasNoMarginBottom
-                                label={label}
-                                checked={Boolean(fields[key])}
-                                onChange={() => toggleField(key)}
-                            />
-                        ))}
+                        {BULK_SYNC_FIELDS.map(({ key, label, tooltip, needsManageStock }) => {
+                            // Stock quantity is locked off until "Allow managing stock" is on.
+                            const locked = needsManageStock && !manageStock;
+
+                            return (
+                                <ToggleControl
+                                    key={key}
+                                    __nextHasNoMarginBottom
+                                    label={
+                                        <>
+                                            {label}
+                                            <FieldTooltip text={tooltip} />
+                                        </>
+                                    }
+                                    checked={!locked && Boolean(fields[key])}
+                                    disabled={locked}
+                                    onChange={() => toggleField(key)}
+                                />
+                            );
+                        })}
                     </div>
                 </div>
 
@@ -326,6 +339,10 @@ const BulkSync = ({ loading, connected, showSuccess, showError }) => {
                                 value: isEcommerce
                                     ? __('Only "Send to E-commerce" products', 'atria-connector')
                                     : __('All products', 'atria-connector'),
+                            },
+                            {
+                                label: __('Allow managing stock', 'atria-connector'),
+                                value: manageStock ? __('Yes', 'atria-connector') : __('No', 'atria-connector'),
                             },
                             {
                                 label: __('Fields', 'atria-connector'),

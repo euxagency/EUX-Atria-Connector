@@ -34,6 +34,7 @@ class Atria_Connector {
 		require_once ATRIA_CONNECTOR_PLUGIN_DIR . 'includes/class-atria-connector-orders.php';
 		require_once ATRIA_CONNECTOR_PLUGIN_DIR . 'public/class-atria-connector-loyalty-public.php';
 		require_once ATRIA_CONNECTOR_PLUGIN_DIR . 'public/class-atria-connector-loyalty-redeem.php';
+		require_once ATRIA_CONNECTOR_PLUGIN_DIR . 'public/class-atria-connector-loyalty-checkout.php';
 		require_once ATRIA_CONNECTOR_PLUGIN_DIR . 'public/class-atria-connector-loyalty-warmup.php';
 		require_once ATRIA_CONNECTOR_PLUGIN_DIR . 'admin/class-atria-connector-admin.php';
 	}
@@ -66,6 +67,10 @@ class Atria_Connector {
 		// Loyalty form: My Account tab and shortcode.
 		$loyalty = new Atria_Connector_Loyalty_Public();
 		$loyalty->register_hooks();
+
+		// "Join our loyalty program" checkbox at checkout (classic and block).
+		$checkout = new Atria_Connector_Loyalty_Checkout( $loyalty );
+		$checkout->register_hooks();
 
 		// Loyalty credit at checkout (classic and block).
 		$redeem = new Atria_Connector_Loyalty_Redeem();

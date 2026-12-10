@@ -119,10 +119,10 @@ export const billingPeriod = (offset = 0) => {
     };
 };
 
-// Index in SYNC_PLANS of the tier a number of billable events falls in.
-export const planIndexFor = (events) => {
-    const last = SYNC_PLANS.length - 1;
-    const index = SYNC_PLANS.findIndex((plan, i) => i === last || events <= plan.limit);
+// Index in plans of the tier a number of billable events falls in (the last plan has no limit).
+export const planIndexFor = (events, plans = SYNC_PLANS) => {
+    const last = plans.length - 1;
+    const index = plans.findIndex((plan, i) => i === last || events <= plan.limit);
     return -1 === index ? last : index;
 };
 
@@ -130,7 +130,7 @@ export const planIndexFor = (events) => {
  * The current billing period so far: billable (successful) events, the tier they fall in and a forecast.
  * The forecast scales the events so far to the whole period, once SYNC_FORECAST_MIN_DAYS have passed.
  */
-export const billingSummary = (daily) => {
+export const billingSummary = (daily, plans = SYNC_PLANS) => {
     const period = billingPeriod(0);
     const from = toDateKey(period.start);
     const counts = daily
@@ -151,9 +151,9 @@ export const billingSummary = (daily) => {
         failed: counts.failed,
         total: counts.total,
         daysLeft,
-        planIndex: planIndexFor(counts.synced),
+        planIndex: planIndexFor(counts.synced, plans),
         projected,
-        projectedIndex: null === projected ? null : planIndexFor(projected),
+        projectedIndex: null === projected ? null : planIndexFor(projected, plans),
     };
 };
 
@@ -161,7 +161,7 @@ export const billingSummary = (daily) => {
  * One row per billing period, from the first period with activity to the current one.
  * Past periods with no events are left out.
  */
-export const billingHistory = (daily) => {
+export const billingHistory = (daily, plans = SYNC_PLANS) => {
     const byPeriod = {};
     daily.forEach((row) => {
         const key = String(row.usage_date).slice(0, 7);
@@ -178,7 +178,7 @@ export const billingHistory = (daily) => {
         }
         const counts = byPeriod[period.key] || emptyCounts();
         if (0 === offset || counts.total > 0) {
-            const plan = SYNC_PLANS[planIndexFor(counts.synced)];
+            const plan = plans[planIndexFor(counts.synced, plans)];
             rows.push({
                 id: period.key,
                 period: period.key,
@@ -255,6 +255,42 @@ export const buildBuckets = (daily, rangeKey) => {
     }
 
     return { buckets, unit, days, summary: sumCounts(buckets) };
+};
+
+/**
+ * The "Against tiers" chart: billable (successful) events added up day by day through the current billing period,
+ * and the plan limits to compare them with. Days after today have no running total.
+ *
+ * @param {Array} daily  sync_usage_daily rows.
+ * @param {Array} plans  Plans, cheapest first; the last has no limit.
+ * @return {{period: Object, days: Array, limits: Array}} days: { key, label, long, billable, total (null after today) }.
+ */
+export const tierSeries = (daily, plans = SYNC_PLANS) => {
+    const period = billingPeriod(0);
+    const today = toDateKey(new Date());
+    const byDate = {};
+    daily.forEach((row) => {
+        byDate[String(row.usage_date).slice(0, 10)] = row;
+    });
+
+    let running = 0;
+    const days = [];
+
+    for (let i = 0; i < period.days; i++) {
+        const date = new Date(period.start.getTime() + i * DAY_MS);
+        const key = toDateKey(date);
+        const future = key > today;
+        const billable = future || !byDate[key] ? 0 : addRow(emptyCounts(), byDate[key]).synced;
+
+        running += billable;
+        days.push({ key, label: dayLabel.format(date), long: dayLong.format(date), billable, total: future ? null : running });
+    }
+
+    const limits = plans
+        .filter(({ limit }) => Number.isFinite(limit))
+        .map(({ key, name, limit }) => ({ key, name, limit }));
+
+    return { period, days, limits };
 };
 
 // Daily rows within a range, for the daily breakdown table.

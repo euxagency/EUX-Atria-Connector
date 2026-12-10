@@ -120,11 +120,11 @@ class Atria_Connector_Supabase {
 	const LOG_STATUSES = array( 'success', 'failed', 'skipped' );
 
 	/**
-	 * Sync log actions the API filters by (its "type" filter).
+	 * Sync log actions the API filters by (its "type" filter). points: loyalty points sent to Atria.
 	 *
 	 * @since    2.1.0
 	 */
-	const LOG_ACTIONS = array( 'create', 'update' );
+	const LOG_ACTIONS = array( 'create', 'update', 'points' );
 
 	/**
 	 * Most sync log rows the API returns per request.
@@ -243,6 +243,60 @@ class Atria_Connector_Supabase {
 	}
 
 	/**
+	 * The billing plans from account settings ("price"), cheapest first as sent:
+	 * e.g. { plan: "Starter", price: 99, events: "Up to 1,000 events" }.
+	 *
+	 * Each plan's event limit is its "limit" when sent, or else the number in its "events" text.
+	 * The last plan has no limit (e.g. "Over 5,000 events").
+	 * Returns none when a plan can't be read, so the page falls back to its own plans rather than
+	 * placing the store in the wrong tier.
+	 *
+	 * @since    2.1.0
+	 * @param    array $settings  Account settings (stored, or live from the API).
+	 * @return   array[]  { key, name, price, events, limit (int, or null for the last plan) }.
+	 */
+	public static function plans( $settings ) {
+		$rows = isset( $settings['price'] ) && is_array( $settings['price'] ) ? array_values( $settings['price'] ) : array();
+		$last = count( $rows ) - 1;
+		$plans = array();
+
+		foreach ( $rows as $index => $row ) {
+			$name   = is_array( $row ) && isset( $row['plan'] ) ? sanitize_text_field( (string) $row['plan'] ) : '';
+			$events = is_array( $row ) && isset( $row['events'] ) ? sanitize_text_field( (string) $row['events'] ) : '';
+
+			if ( '' === $name || ! isset( $row['price'] ) || ! is_numeric( $row['price'] ) ) {
+				return array();
+			}
+
+			$limit = null;
+
+			if ( $index < $last ) {
+				if ( isset( $row['limit'] ) && is_numeric( $row['limit'] ) ) {
+					$limit = (int) $row['limit'];
+				} elseif ( preg_match( '/\d[\d,]*/', $events, $match ) ) {
+					$limit = (int) str_replace( ',', '', $match[0] );
+				}
+
+				// Each limit must be above the one before it.
+				$previous = $index > 0 ? $plans[ $index - 1 ]['limit'] : 0;
+				if ( null === $limit || $limit <= $previous ) {
+					return array();
+				}
+			}
+
+			$plans[] = array(
+				'key'    => strtolower( preg_replace( '/[^a-z0-9]+/i', '-', $name ) ),
+				'name'   => $name,
+				'price'  => (float) $row['price'],
+				'events' => $events,
+				'limit'  => $limit,
+			);
+		}
+
+		return $plans;
+	}
+
+	/**
 	 * The Atria environment from account settings: sandbox, production, or '' when unknown.
 	 *
 	 * @since    2.0.0
@@ -322,7 +376,7 @@ class Atria_Connector_Supabase {
 	 * Start a bulk product sync from Atria.
 	 *
 	 * @since    2.0.0
-	 * @param    array $args  { mode, batch_size, skip, is_ecommerce, fields }, already checked by the caller.
+	 * @param    array $args  { mode, batch_size, skip, is_ecommerce, manage_stock, fields }, already checked by the caller.
 	 * @return   array|WP_Error  Decoded response.
 	 */
 	public static function bulk_sync( $args ) {
@@ -331,25 +385,55 @@ class Atria_Connector_Supabase {
 		}
 
 		$request = sprintf(
-			'Bulk sync (mode %s, batch size %d, skip %d, e-commerce only %s, fields %s)',
+			'Bulk sync (mode %s, batch size %d, skip %d, e-commerce only %s, manage stock %s, fields %s)',
 			$args['mode'],
 			$args['batch_size'],
 			$args['skip'],
 			empty( $args['is_ecommerce'] ) ? 'no' : 'yes',
+			empty( $args['manage_stock'] ) ? 'no' : 'yes',
 			implode( ', ', $args['fields'] )
 		);
 
-		Atria_Connector_Logger::info( $request . ' started.' );
+		// What is sent, in every entry's context (collapsed under "Additional context" in the WC log viewer).
+		$sent = array(
+			'method' => 'POST',
+			'url'    => self::endpoint_url( self::BULK_SYNC_PATH ),
+			'body'   => $args,
+		);
 
-		$result = self::authorised_request( 'POST', self::BULK_SYNC_PATH, wp_json_encode( $args ), self::BULK_SYNC_TIMEOUT );
+		Atria_Connector_Logger::info( $request . ' started.', array( 'request' => $sent ) );
+
+		$started = microtime( true );
+		$result  = self::authorised_request( 'POST', self::BULK_SYNC_PATH, wp_json_encode( $args ), self::BULK_SYNC_TIMEOUT );
+		$seconds = round( microtime( true ) - $started, 1 );
 
 		if ( is_wp_error( $result ) ) {
 			$data = $result->get_error_data();
-			$body = isset( $data['body'] ) && ! empty( $data['body'] ) ? array( 'response' => $data['body'] ) : array();
 
-			// The response body goes in the context: collapsed in the WC log viewer.
-			Atria_Connector_Logger::error( sprintf( '%s failed: %s', $request, $result->get_error_message() ), $body );
+			// No response code: the request didn't reach Supabase or timed out (e.g. a host time limit).
+			Atria_Connector_Logger::error(
+				sprintf( '%s failed after %ss: %s', $request, $seconds, $result->get_error_message() ),
+				array(
+					'request'       => $sent,
+					'error_code'    => $result->get_error_code(),
+					'response_code' => is_array( $data ) && isset( $data['response_code'] ) ? $data['response_code'] : null,
+					'response'      => is_array( $data ) && isset( $data['body'] ) ? $data['body'] : null,
+				)
+			);
 			return $result;
+		}
+
+		// The counts the plugin reads. When none are there, Supabase's response has changed shape.
+		$missing = array_values( array_diff( array( 'fetched', 'created', 'updated', 'skipped', 'failed' ), array_keys( $result ) ) );
+
+		if ( count( $missing ) > 0 ) {
+			Atria_Connector_Logger::warning(
+				sprintf( '%s: the response has no %s, so those show as 0. Check the response below.', $request, implode( ', ', $missing ) ),
+				array(
+					'request'  => $sent,
+					'response' => $result,
+				)
+			);
 		}
 
 		// The response is 200 even when some items fail, so read failed and errors.
@@ -358,15 +442,19 @@ class Atria_Connector_Supabase {
 
 		Atria_Connector_Logger::$level(
 			sprintf(
-				'%s finished: %d fetched, %d created, %d updated, %d skipped, %d failed.',
+				'%s finished in %ss: %d fetched, %d created, %d updated, %d skipped, %d failed.',
 				$request,
+				$seconds,
 				isset( $result['fetched'] ) ? (int) $result['fetched'] : 0,
 				isset( $result['created'] ) ? (int) $result['created'] : 0,
 				isset( $result['updated'] ) ? (int) $result['updated'] : 0,
 				isset( $result['skipped'] ) ? (int) $result['skipped'] : 0,
 				$failed
 			),
-			array( 'response' => $result )
+			array(
+				'request'  => $sent,
+				'response' => $result,
+			)
 		);
 
 		return $result;

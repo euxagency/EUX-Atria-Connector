@@ -22,6 +22,7 @@ import {
     SYNC_PLANS,
 } from './Constants';
 import ActivityChart from './SyncActivity/ActivityChart';
+import TierChart from './SyncActivity/TierChart';
 import Accordion from './SyncActivity/Accordion';
 import CountUp from './SyncActivity/CountUp';
 import PlanMeter from './SyncActivity/PlanMeter';
@@ -36,6 +37,7 @@ import {
     billingSummary,
     billingHistory,
     buildBuckets,
+    tierSeries,
     dailyRows,
     timeAgo,
     prefersReducedMotion,
@@ -92,8 +94,12 @@ const SyncActivity = () => {
     const [connected, setConnected] = useState(true);
     const [usage, setUsage] = useState(null);
     const [daily, setDaily] = useState([]);
+    const [apiPlans, setApiPlans] = useState([]);
+    const [loyaltyEnabled, setLoyaltyEnabled] = useState(false);
     const [error, setError] = useState('');
     const [range, setRange] = useState(DEFAULT_SYNC_RANGE);
+    // trend: events per day. tiers: billable events added up through the billing period, against the plan limits.
+    const [chartMode, setChartMode] = useState('trend');
     const [hidden, setHidden] = useState({});
     const [selectedDay, setSelectedDay] = useState(null);
     const [open, setOpen] = useState(loadAccordions);
@@ -123,6 +129,8 @@ const SyncActivity = () => {
             setConnected(res.data.connected);
             setUsage(res.data.usage || null);
             setDaily(Array.isArray(res.data.daily) ? res.data.daily : []);
+            setApiPlans(Array.isArray(res.data.plans) ? res.data.plans : []);
+            setLoyaltyEnabled(true === res.data.loyalty);
             setEnvironment(res.data.environment || '');
         } catch (err) {
             setError(err.message || __('Could not load the sync activity.', 'atria-connector'));
@@ -148,6 +156,15 @@ const SyncActivity = () => {
         setDailyView((view) => ({ ...view, page: 1 }));
     };
 
+    // "Against tiers" is about one billing period, so it shows the Period range (the range buttons wait until Trend).
+    const changeChartMode = (mode) => {
+        setChartMode(mode);
+        if ('tiers' === mode && 'period' !== range) {
+            changeRange('period');
+        }
+    };
+    const tiersMode = 'tiers' === chartMode;
+
     // Click a chart point to list that day (or month) in the daily breakdown. Click it again to clear.
     const selectBucket = (bucket) => {
         const next = selectedDay?.key === bucket.key ? null : { key: bucket.key, label: bucket.long };
@@ -162,31 +179,55 @@ const SyncActivity = () => {
         }
     };
 
-    const billing = useMemo(() => billingSummary(daily), [daily]);
-    const plan = SYNC_PLANS[billing.planIndex];
-    const nextPlan = SYNC_PLANS[billing.planIndex + 1];
-    const forecastPlan = null === billing.projectedIndex ? null : SYNC_PLANS[billing.projectedIndex];
+    // The account's plans from the API, or the built-in ones when it sends none.
+    const plans = apiPlans.length > 0 ? apiPlans : SYNC_PLANS;
+    const billing = useMemo(() => billingSummary(daily, plans), [daily, plans]);
+    const plan = plans[billing.planIndex];
+    const nextPlan = plans[billing.planIndex + 1];
+    const forecastPlan = null === billing.projectedIndex ? null : plans[billing.projectedIndex];
     const chart = useMemo(() => buildBuckets(daily, range), [daily, range]);
+    const tiers = useMemo(() => tierSeries(daily, plans), [daily, plans]);
     const { summary } = chart;
 
     const usedCategories = SYNC_CATEGORIES.filter(({ key }) => summary.categories[key].total > 0);
     const visibleCategories = SYNC_CATEGORIES.filter(({ key }) => !hidden[key]);
     const rangeLabel = SYNC_RANGES.find((r) => r.key === range).label;
+
+    // Under the sections that follow the chart's range (event types, daily breakdown), so it's clear what the figures cover.
+    const rangeNote = (() => {
+        switch (range) {
+            case 'period':
+                return sprintf(
+                    /* translators: %s: billing period dates, e.g. 1 Dec to 31 Dec 2026. */
+                    __('This billing period (%s), as selected on the Activity chart.', 'atria-connector'),
+                    billing.period.label
+                );
+            case 'all':
+                return __('All time, as selected on the Activity chart.', 'atria-connector');
+            default:
+                return sprintf(
+                    /* translators: %s: number of days. */
+                    __('The last %s days, as selected on the Activity chart.', 'atria-connector'),
+                    formatNumber(SYNC_RANGES.find((r) => r.key === range).days)
+                );
+        }
+    })();
     const updatedAgo = usage?.updated_at ? timeAgo(usage.updated_at) : '';
 
     /* ---------- Event types table ---------- */
 
     const typeRows = useMemo(
         () =>
-            SYNC_CATEGORIES.map(({ key, label, description, color }) => ({
+            SYNC_CATEGORIES.map(({ key, label, description, loyaltyDescription, color }) => ({
                 id: key,
                 label,
-                description,
+                // Mention loyalty sign-ups only when the loyalty program is on.
+                description: loyaltyEnabled && loyaltyDescription ? loyaltyDescription : description,
                 color,
                 ...summary.categories[key],
                 share: summary.total ? summary.categories[key].total / summary.total : 0,
             })),
-        [summary]
+        [summary, loyaltyEnabled]
     );
 
     const typeFields = useMemo(() => [
@@ -294,7 +335,7 @@ const SyncActivity = () => {
 
     /* ---------- Billing history table ---------- */
 
-    const historyRows = useMemo(() => billingHistory(daily), [daily]);
+    const historyRows = useMemo(() => billingHistory(daily, plans), [daily, plans]);
 
     const historyFields = useMemo(() => [
         {
@@ -435,7 +476,7 @@ const SyncActivity = () => {
                                         )}
                                     </p>
 
-                                    <PlanMeter billable={billing.billable} planIndex={billing.planIndex} />
+                                    <PlanMeter billable={billing.billable} planIndex={billing.planIndex} plans={plans} />
 
                                     <p className="atria-connector-usage-note">
                                         {nextPlan
@@ -488,21 +529,22 @@ const SyncActivity = () => {
                                             : __('A forecast appears after two days of activity.', 'atria-connector')}
                                     </p>
                                     <ul className="atria-connector-tiers">
-                                        {SYNC_PLANS.map((tier, index) => (
+                                        {plans.map((tier, index) => (
                                             <li key={tier.key} className={index === billing.planIndex ? 'is-current' : ''}>
                                                 <span>{tier.name}</span>
                                                 <span>
-                                                    {index === SYNC_PLANS.length - 1
+                                                    {/* The API's own text (e.g. "Up to 1,000 events"), or worked out from the limits. */}
+                                                    {tier.events || (index === plans.length - 1
                                                         ? sprintf(
                                                             /* translators: %s: events. */
                                                             __('Over %s events', 'atria-connector'),
-                                                            formatNumber(SYNC_PLANS[Math.max(0, index - 1)].limit)
+                                                            formatNumber(plans[Math.max(0, index - 1)].limit)
                                                         )
                                                         : sprintf(
                                                             /* translators: %s: events. */
                                                             __('Up to %s events', 'atria-connector'),
                                                             formatNumber(tier.limit)
-                                                        )}
+                                                        ))}
                                                 </span>
                                                 <span className="atria-connector-tiers-price">{formatMoney(tier.price)}</span>
                                                 {index === billing.planIndex
@@ -514,6 +556,145 @@ const SyncActivity = () => {
                                 </CardBody>
                             </Card>
                         </section>
+
+                        {/* Activity chart */}
+                        <Card className="atria-connector-card atria-connector-activity">
+                            <CardBody>
+                                <div className="atria-connector-activity-head">
+                                    <div>
+                                        <h2 className="atria-connector-h2">{__('Activity', 'atria-connector')}</h2>
+                                        <p className="atria-connector-muted">
+                                            {sprintf(
+                                                /* translators: 1: range, 2: number of events, 3: success rate. */
+                                                _n(
+                                                    '%1$s · %2$s event · %3$s successful',
+                                                    '%1$s · %2$s events · %3$s successful',
+                                                    summary.total,
+                                                    'atria-connector'
+                                                ),
+                                                rangeLabel,
+                                                formatNumber(summary.total),
+                                                formatPercent(summary.synced, summary.total)
+                                            )}
+                                        </p>
+                                    </div>
+                                    <div className="atria-connector-controls">
+                                        <div className="atria-connector-seg" role="group" aria-label={__('Range', 'atria-connector')}>
+                                            {SYNC_RANGES.map(({ key, label, disabled, reason }) => (
+                                                <Button
+                                                    key={key}
+                                                    className={range === key ? 'is-active' : ''}
+                                                    aria-pressed={range === key}
+                                                    disabled={disabled || (tiersMode && 'period' !== key)}
+                                                    title={
+                                                        tiersMode && 'period' !== key
+                                                            ? __('Against tiers always shows the billing period. Switch to Trend to pick another range.', 'atria-connector')
+                                                            : disabled ? reason : undefined
+                                                    }
+                                                    onClick={() => changeRange(key)}
+                                                >
+                                                    {label}
+                                                </Button>
+                                            ))}
+                                        </div>
+                                        <div className="atria-connector-seg" role="group" aria-label={__('Chart', 'atria-connector')}>
+                                            <Button
+                                                className={tiersMode ? '' : 'is-active'}
+                                                aria-pressed={!tiersMode}
+                                                title={__('Events per day', 'atria-connector')}
+                                                onClick={() => changeChartMode('trend')}
+                                            >
+                                                {__('Trend', 'atria-connector')}
+                                            </Button>
+                                            <Button
+                                                className={tiersMode ? 'is-active' : ''}
+                                                aria-pressed={tiersMode}
+                                                title={__('Billable events this billing period, added up, against the plan limits', 'atria-connector')}
+                                                onClick={() => changeChartMode('tiers')}
+                                            >
+                                                {__('Against tiers', 'atria-connector')}
+                                            </Button>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                {tiersMode ? (
+                                    <>
+                                        {/* Every event type counts towards billing, so no type legend here. */}
+                                        <div className="atria-connector-legend">
+                                            <span className="atria-connector-legend-item">
+                                                <i className="atria-connector-swatch atria-connector-swatch-violet" />
+                                                {__('Billable events so far', 'atria-connector')}
+                                            </span>
+                                            {null !== billing.projected && (
+                                                <span className="atria-connector-legend-item">
+                                                    <i className="atria-connector-swatch atria-connector-swatch-forecast" />
+                                                    {__('Forecast', 'atria-connector')}
+                                                </span>
+                                            )}
+                                            <span className="atria-connector-legend-item">
+                                                <i className="atria-connector-swatch atria-connector-swatch-tier" />
+                                                {__('Plan limits', 'atria-connector')}
+                                            </span>
+                                        </div>
+                                        <TierChart
+                                            series={tiers}
+                                            plans={plans}
+                                            projected={billing.projected}
+                                            selectedKey={selectedDay?.key}
+                                            onSelect={selectBucket}
+                                            drawKey={`tiers-${billing.billable}`}
+                                        />
+                                        <p className="atria-connector-hint">
+                                            {selectedDay
+                                                ? sprintf(
+                                                    /* translators: %s: selected day. */
+                                                    __('Showing %s in the daily breakdown. Click the point again to clear.', 'atria-connector'),
+                                                    selectedDay.label
+                                                )
+                                                : __('Only successful events are billed. Click a day to list it in the daily breakdown.', 'atria-connector')}
+                                        </p>
+                                    </>
+                                ) : summary.total > 0 ? (
+                                    <>
+                                        <div className="atria-connector-legend">
+                                            {usedCategories.map(({ key, label, color }) => (
+                                                <Button
+                                                    key={key}
+                                                    className={`atria-connector-legend-item${hidden[key] ? ' is-off' : ''}`}
+                                                    aria-pressed={!hidden[key]}
+                                                    onClick={() => setHidden({ ...hidden, [key]: !hidden[key] })}
+                                                >
+                                                    <i className="atria-connector-swatch" style={{ background: color }} />
+                                                    {label}
+                                                </Button>
+                                            ))}
+                                        </div>
+                                        <ActivityChart
+                                            buckets={chart.buckets}
+                                            unit={chart.unit}
+                                            categories={visibleCategories}
+                                            selectedKey={selectedDay?.key}
+                                            onSelect={selectBucket}
+                                            drawKey={`${range}-${visibleCategories.map(({ key }) => key).join()}`}
+                                        />
+                                        <p className="atria-connector-hint">
+                                            {selectedDay
+                                                ? sprintf(
+                                                    /* translators: %s: selected day or month. */
+                                                    __('Showing %s in the daily breakdown. Click the point again to clear.', 'atria-connector'),
+                                                    selectedDay.label
+                                                )
+                                                : __('Click a point to list it in the daily breakdown. Click a legend item to leave it out.', 'atria-connector')}
+                                        </p>
+                                    </>
+                                ) : (
+                                    <p className="atria-connector-empty atria-connector-empty-chart">
+                                        {__('No events in this range yet. They will appear here as soon as something syncs with Atria.', 'atria-connector')}
+                                    </p>
+                                )}
+                            </CardBody>
+                        </Card>
 
                         {/* Stat strip for the selected range */}
                         <Card className="atria-connector-card atria-connector-tiles">
@@ -562,94 +743,6 @@ const SyncActivity = () => {
                             />
                         </Card>
 
-                        {/* Activity chart */}
-                        <Card className="atria-connector-card atria-connector-activity">
-                            <CardBody>
-                                <div className="atria-connector-activity-head">
-                                    <div>
-                                        <h2 className="atria-connector-h2">{__('Activity', 'atria-connector')}</h2>
-                                        <p className="atria-connector-muted">
-                                            {sprintf(
-                                                /* translators: 1: range, 2: number of events, 3: success rate. */
-                                                _n(
-                                                    '%1$s · %2$s event · %3$s successful',
-                                                    '%1$s · %2$s events · %3$s successful',
-                                                    summary.total,
-                                                    'atria-connector'
-                                                ),
-                                                rangeLabel,
-                                                formatNumber(summary.total),
-                                                formatPercent(summary.synced, summary.total)
-                                            )}
-                                        </p>
-                                    </div>
-                                    <div className="atria-connector-controls">
-                                        <div className="atria-connector-seg" role="group" aria-label={__('Range', 'atria-connector')}>
-                                            {SYNC_RANGES.map(({ key, label, disabled, reason }) => (
-                                                <Button
-                                                    key={key}
-                                                    className={range === key ? 'is-active' : ''}
-                                                    aria-pressed={range === key}
-                                                    disabled={disabled}
-                                                    title={disabled ? reason : undefined}
-                                                    onClick={() => changeRange(key)}
-                                                >
-                                                    {label}
-                                                </Button>
-                                            ))}
-                                        </div>
-                                        <div className="atria-connector-seg" role="group" aria-label={__('Chart', 'atria-connector')}>
-                                            <Button className="is-active" aria-pressed>
-                                                {__('Trend', 'atria-connector')}
-                                            </Button>
-                                            <Button disabled title={__('Coming soon.', 'atria-connector')}>
-                                                {__('Against tiers', 'atria-connector')}
-                                            </Button>
-                                        </div>
-                                    </div>
-                                </div>
-
-                                {summary.total > 0 ? (
-                                    <>
-                                        <div className="atria-connector-legend">
-                                            {usedCategories.map(({ key, label, color }) => (
-                                                <Button
-                                                    key={key}
-                                                    className={`atria-connector-legend-item${hidden[key] ? ' is-off' : ''}`}
-                                                    aria-pressed={!hidden[key]}
-                                                    onClick={() => setHidden({ ...hidden, [key]: !hidden[key] })}
-                                                >
-                                                    <i className="atria-connector-swatch" style={{ background: color }} />
-                                                    {label}
-                                                </Button>
-                                            ))}
-                                        </div>
-                                        <ActivityChart
-                                            buckets={chart.buckets}
-                                            unit={chart.unit}
-                                            categories={visibleCategories}
-                                            selectedKey={selectedDay?.key}
-                                            onSelect={selectBucket}
-                                            drawKey={`${range}-${visibleCategories.map(({ key }) => key).join()}`}
-                                        />
-                                        <p className="atria-connector-hint">
-                                            {selectedDay
-                                                ? sprintf(
-                                                    /* translators: %s: selected day or month. */
-                                                    __('Showing %s in the daily breakdown. Click the point again to clear.', 'atria-connector'),
-                                                    selectedDay.label
-                                                )
-                                                : __('Click a point to list it in the daily breakdown. Click a legend item to leave it out.', 'atria-connector')}
-                                        </p>
-                                    </>
-                                ) : (
-                                    <p className="atria-connector-empty atria-connector-empty-chart">
-                                        {__('No events in this range yet. They will appear here as soon as something syncs with Atria.', 'atria-connector')}
-                                    </p>
-                                )}
-                            </CardBody>
-                        </Card>
-
                         {/* Event types */}
                         <Accordion
                             title={__('Event types', 'atria-connector')}
@@ -658,9 +751,10 @@ const SyncActivity = () => {
                             summary={
                                 <>
                                     {sprintf(
-                                        /* translators: %s: number of event types with activity. */
-                                        _n('%s type active', '%s types active', usedCategories.length, 'atria-connector'),
-                                        formatNumber(usedCategories.length)
+                                        /* translators: 1: number of event types with activity, 2: the chart's range, e.g. 30 days. */
+                                        _n('%1$s type active · %2$s', '%1$s types active · %2$s', usedCategories.length, 'atria-connector'),
+                                        formatNumber(usedCategories.length),
+                                        rangeLabel
                                     )}
                                     <span className="atria-connector-mini" aria-hidden="true">
                                         {usedCategories.map(({ key, color }) => (
@@ -670,6 +764,7 @@ const SyncActivity = () => {
                                 </>
                             }
                         >
+                            <p className="atria-connector-range-note">{rangeNote}</p>
                             <div className="atria-connector-dataviews">
                                 <DataViews
                                     data={typesTable.data}
@@ -699,6 +794,7 @@ const SyncActivity = () => {
                                 selectedDay ? selectedDay.label : rangeLabel,
                             ].join(' · ')}
                         >
+                            {!selectedDay && <p className="atria-connector-range-note">{rangeNote}</p>}
                             {/* Only while a chart point is selected: click to clear it. */}
                             {selectedDay && (
                                 <div className="atria-connector-chips">

@@ -3,8 +3,11 @@ import { BULK_SYNC_FIELDS, BULK_SYNC_RESULT_STATS } from '../Constants';
 // Turn every field on or off.
 export const allFields = (value) => BULK_SYNC_FIELDS.reduce((acc, { key }) => ({ ...acc, [key]: value }), {});
 
-// The keys of the fields that are on, in the API's order.
-export const enabledFieldKeys = (fields) => BULK_SYNC_FIELDS.filter(({ key }) => fields?.[key]).map(({ key }) => key);
+// The keys of the fields that are on, in the API's order. Stock quantity only counts while managing stock is allowed.
+export const enabledFieldKeys = (fields, manageStock = true) =>
+    BULK_SYNC_FIELDS.filter(({ key, needsManageStock }) => fields?.[key] && (manageStock || !needsManageStock)).map(
+        ({ key }) => key
+    );
 
 // One item error as text: "SKU - message" when the error is an object, the text itself when it's a string.
 export const errorText = (error) => {

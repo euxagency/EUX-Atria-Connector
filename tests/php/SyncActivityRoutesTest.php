@@ -9,6 +9,65 @@ use PHPUnit\Framework\Attributes\DataProvider;
 
 class SyncActivityRoutesTest extends Test_Case {
 
+	/* ---------- Billing plans from the account's "price" ---------- */
+
+	private function price() {
+		return array(
+			array( 'plan' => 'Starter', 'price' => 99, 'events' => 'Up to 1,000 events' ),
+			array( 'plan' => 'Growth', 'price' => 149, 'events' => 'Up to 2,500 events' ),
+			array( 'plan' => 'Scale', 'price' => 249, 'events' => 'Up to 5,000 events' ),
+			array( 'plan' => 'Enterprise', 'price' => 499, 'events' => 'Over 5,000 events' ),
+		);
+	}
+
+	public function test_the_plans_come_from_the_accounts_price() {
+		$plans = Atria_Connector_Supabase::plans( array( 'price' => $this->price() ) );
+
+		$this->assertSame( array( 'starter', 'growth', 'scale', 'enterprise' ), array_column( $plans, 'key' ) );
+		$this->assertSame( array( 1000, 2500, 5000, null ), array_column( $plans, 'limit' ), 'From the events text; the last has no limit.' );
+		$this->assertSame( array( 99.0, 149.0, 249.0, 499.0 ), array_column( $plans, 'price' ) );
+		$this->assertSame( 'Up to 1,000 events', $plans[0]['events'] );
+	}
+
+	public function test_a_sent_limit_is_used_over_the_events_text() {
+		$price               = $this->price();
+		$price[0]['limit']   = 1200;
+		$price[0]['events']  = 'Small stores';
+
+		$this->assertSame( 1200, Atria_Connector_Supabase::plans( array( 'price' => $price ) )[0]['limit'] );
+	}
+
+	public function test_unreadable_plans_give_none_so_the_page_uses_its_own() {
+		$no_number              = $this->price();
+		$no_number[1]['events'] = 'Lots of events';
+		$no_price               = $this->price();
+		unset( $no_price[2]['price'] );
+		$out_of_order            = $this->price();
+		$out_of_order[1]['events'] = 'Up to 500 events';
+
+		$this->assertSame( array(), Atria_Connector_Supabase::plans( array( 'price' => $no_number ) ) );
+		$this->assertSame( array(), Atria_Connector_Supabase::plans( array( 'price' => $no_price ) ) );
+		$this->assertSame( array(), Atria_Connector_Supabase::plans( array( 'price' => $out_of_order ) ) );
+		$this->assertSame( array(), Atria_Connector_Supabase::plans( array( 'price' => '' ) ) );
+		$this->assertSame( array(), Atria_Connector_Supabase::plans( array() ) );
+	}
+
+	public function test_the_sync_activity_sends_the_plans() {
+		$this->connect();
+		Fake_WP::respond( 200, array( 'id' => 'acc-1', 'price' => $this->price(), 'sync_usage_daily' => array() ) );
+
+		$this->assertCount( 4, $this->rest_data( $this->admin()->get_sync_activity() )['plans'] );
+	}
+
+	public function test_the_sync_activity_says_whether_loyalty_is_on() {
+		$this->connect();
+		Fake_WP::respond( 200, array( 'id' => 'acc-1', 'loyalty_enabled' => true, 'sync_usage_daily' => array() ) );
+		$this->assertTrue( $this->rest_data( $this->admin()->get_sync_activity() )['loyalty'] );
+
+		Fake_WP::respond( 200, array( 'id' => 'acc-1', 'sync_usage_daily' => array() ) );
+		$this->assertFalse( $this->rest_data( $this->admin()->get_sync_activity() )['loyalty'] );
+	}
+
 	private function admin() {
 		return new Atria_Connector_Admin();
 	}
@@ -43,7 +102,7 @@ class SyncActivityRoutesTest extends Test_Case {
 
 		$data = $this->rest_data( $this->admin()->get_sync_activity() );
 
-		$this->assertSame( array( 'connected' => true, 'environment' => 'sandbox', 'usage' => $usage, 'daily' => $daily ), $data );
+		$this->assertSame( array( 'connected' => true, 'environment' => 'sandbox', 'usage' => $usage, 'daily' => $daily, 'plans' => array(), 'loyalty' => false ), $data );
 	}
 
 	public function test_activity_turns_daily_rows_keyed_by_date_into_a_list() {
@@ -173,6 +232,15 @@ class SyncActivityRoutesTest extends Test_Case {
 
 		$this->assertSame( 'update', $this->sent_query()['type'] );
 		$this->assertArrayNotHasKey( 'action', $this->sent_query() );
+	}
+
+	public function test_the_points_action_can_be_filtered() {
+		$this->connect();
+		Fake_WP::respond( 200, array( 'logs' => array() ) );
+
+		$this->logs( array( 'limit' => 20, 'action' => 'points' ) );
+
+		$this->assertSame( 'points', $this->sent_query()['type'], 'Loyalty points rows.' );
 	}
 
 	public function test_an_unknown_action_is_dropped() {

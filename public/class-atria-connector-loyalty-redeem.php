@@ -82,9 +82,10 @@ class Atria_Connector_Loyalty_Redeem {
 	 * Get the logged-in member and their Atria lookup, when they can redeem.
 	 *
 	 * @since    2.0.0
+	 * @param    bool $fresh  Ask Atria, not the saved points.
 	 * @return   array|null  { user, member }, or null when not logged in, not a member, or loyalty is off.
 	 */
-	private function get_member() {
+	private function get_member( $fresh = false ) {
 		$settings = Atria_Connector_Supabase::get_account_settings();
 
 		if ( empty( $settings['loyalty_enabled'] ) ) {
@@ -97,7 +98,7 @@ class Atria_Connector_Loyalty_Redeem {
 			return null;
 		}
 
-		$member = Atria_Connector_Loyalty_Members::get( $user );
+		$member = Atria_Connector_Loyalty_Members::get( $user, $fresh );
 
 		// Not a member, or Atria can't be reached (no balance to spend from).
 		if ( null === $member || null === $member['balance'] ) {
@@ -180,10 +181,11 @@ class Atria_Connector_Loyalty_Redeem {
 	 * Get the logged-in member's current offer.
 	 *
 	 * @since    2.0.0
+	 * @param    bool $fresh  Ask Atria, not the saved points.
 	 * @return   array|null  { points, amount }, or null.
 	 */
-	private function get_current_offer() {
-		$member = $this->get_member();
+	private function get_current_offer( $fresh = false ) {
+		$member = $this->get_member( $fresh );
 
 		if ( ! $member ) {
 			return null;
@@ -321,9 +323,7 @@ class Atria_Connector_Loyalty_Redeem {
 			return '';
 		}
 
-		Atria_Connector_Loyalty_Members::clear_cache( get_current_user_id() );
-
-		$offer = $this->get_current_offer();
+		$offer = $this->get_current_offer( true );
 
 		if ( $offer && $offer['points'] >= $this->applied['points'] ) {
 			return '';

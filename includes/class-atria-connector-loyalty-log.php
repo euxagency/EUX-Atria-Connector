@@ -11,12 +11,6 @@
 
 /**
  * A member's points history: a row each time points are earned or redeemed.
- *
- * Rows are only added through the REST API, by Supabase once Atria has the points (online orders and in store),
- * so the history always matches Atria:
- *     POST /wp-json/atria-connector/v1/loyalty-logs, signed with the store's WooCommerce REST API key
- *     (consumer key and secret, read/write), the same key Supabase already uses for the WooCommerce API.
- *
  * The balance on a row is the member's Atria balance after that row, or null when Atria couldn't be reached.
  *
  * @since      2.1.0
@@ -29,7 +23,8 @@ class Atria_Connector_Loyalty_Log {
 	/**
 	 * Where a row came from.
 	 */
-	const SOURCE_API = 'api';
+	const SOURCE_API    = 'api';
+	const SOURCE_IMPORT = 'import';
 
 	/**
 	 * The Loyalty page tabs.
@@ -50,7 +45,7 @@ class Atria_Connector_Loyalty_Log {
 	const ACTIVITY_MAX_LENGTH = 191;
 
 	/**
-	 * Where rows are kept (the database table, unless a test set another).
+	 * Where rows are kept: the database table.
 	 *
 	 * @var Atria_Connector_Loyalty_Log_Store|null
 	 */
@@ -77,16 +72,6 @@ class Atria_Connector_Loyalty_Log {
 			self::$store = new Atria_Connector_Loyalty_Log_DB_Store();
 		}
 		return self::$store;
-	}
-
-	/**
-	 * Use another store, e.g. in memory for tests. Null goes back to the database table.
-	 *
-	 * @since    2.1.0
-	 * @param    Atria_Connector_Loyalty_Log_Store|null $store  Store.
-	 */
-	public static function set_store( $store ) {
-		self::$store = $store;
 	}
 
 	/*
@@ -160,6 +145,56 @@ class Atria_Connector_Loyalty_Log {
 		}
 
 		return $rows;
+	}
+
+	/**
+	 * Add the member's existing Atria balance as one "Points imported from existing loyalty account" row,
+	 * so their history starts from what they already had.
+	 *
+	 * Called after a signup, and when the Loyalty page shows a member.
+	 *
+	 * @since    2.1.0
+	 * @param    int        $user_id  The member.
+	 * @param    string     $email    The member's email.
+	 * @param    array|null $member   From Atria_Connector_Loyalty_Members::get(), or null when not a member.
+	 * @return   array[]  The row added, or none.
+	 */
+	public static function add_import( $user_id, $email, $member ) {
+		$user_id = (int) $user_id;
+
+		if ( $user_id <= 0 || ! is_array( $member ) || ! isset( $member['balance'] ) || null === $member['balance'] ) {
+			return array();
+		}
+
+		// Done once per member.
+		if ( 'yes' === get_user_meta( $user_id, Atria_Connector_Meta::USER_POINTS_IMPORTED, true ) ) {
+			return array();
+		}
+
+		update_user_meta( $user_id, Atria_Connector_Meta::USER_POINTS_IMPORTED, 'yes' );
+
+		$balance = (int) $member['balance'];
+
+		// Nothing is added when the balance is 0, or when they already have rows.
+		if ( 0 === $balance || self::count( $user_id, self::TAB_ALL ) > 0 ) {
+			return array();
+		}
+
+		$activity = __( 'Points imported from existing loyalty account', 'atria-connector' );
+
+		return self::add(
+			array(
+				'user_id'           => $user_id,
+				'email'             => (string) $email,
+				'earned_activity'   => $activity,
+				'redeemed_activity' => $activity,
+				// A negative balance (more redeemed than earned) shows as redeemed.
+				'points_earned'     => $balance > 0 ? $balance : 0,
+				'points_redeemed'   => $balance < 0 ? -$balance : 0,
+				'balance'           => $balance,
+				'source'            => self::SOURCE_IMPORT,
+			)
+		);
 	}
 
 	/**
@@ -338,24 +373,27 @@ class Atria_Connector_Loyalty_Log {
 	}
 
 	/**
-	 * Let a WooCommerce REST API key sign in to the insert route. WooCommerce only reads keys on its own
-	 * (wc/...) routes, so ours is added here. WooCommerce still checks the key has write access for a POST,
-	 * and only accepts it when the request url names this exact route.
+	 * Let Supabase use a WooCommerce REST API key (consumer key + secret) on our loyalty log API.
 	 *
 	 * @since    2.1.0
-	 * @param    bool $is_woocommerce_request  Whether WooCommerce already treats the request as its own.
-	 * @return   bool
+	 * @param    bool $is_woocommerce_request  WooCommerce's own answer: true for its own routes.
+	 * @return   bool  True when WooCommerce should check the API key on this request.
 	 */
 	public static function allow_woocommerce_keys( $is_woocommerce_request ) {
+        // WooCommerce checks API on its own routes (it also checks the key has write access, because the request is a POST).
+        // Already a WooCommerce route (yes), or there's no url to check (keep WooCommerce's answer).
 		if ( $is_woocommerce_request || empty( $_SERVER['REQUEST_URI'] ) ) {
 			return (bool) $is_woocommerce_request;
 		}
 
+		// The url that was called.
 		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Only compared, never output or stored.
-		$uri   = urldecode( wp_unslash( $_SERVER['REQUEST_URI'] ) );
+		$uri = urldecode( wp_unslash( $_SERVER['REQUEST_URI'] ) );
+
+		// Our route: "atria-connector/v1" + "/loyalty-logs".
 		$route = Atria_Connector_Admin::REST_NAMESPACE . self::REST_ROUTE;
 
-		// Pretty permalinks (/wp-json/...) or ?rest_route=/..., this route only (no longer routes or sub paths).
+		// Return yes only when the url names exactly our route, so the key can't be used anywhere else.
 		return 1 === preg_match( '#/' . preg_quote( $route, '#' ) . '/?(\?|$|&)#', $uri );
 	}
 
@@ -366,11 +404,11 @@ class Atria_Connector_Loyalty_Log {
 	 * @return   bool
 	 */
 	public static function can_create() {
-		return current_user_can( 'manage_woocommerce' );
+		return current_user_can( Atria_Connector_Admin::CAPABILITY );
 	}
 
 	/**
-	 * Add rows from the REST API.
+	 * Add rows from the REST API, and log the body exactly as it was sent, whether it was accepted or not.
 	 *
 	 * Body (JSON): email (required), points_earned and/or points_redeemed (at least one above 0),
 	 * activity, balance (after both; looked up in Atria when left out), order_id, created_at (ISO 8601).
@@ -380,6 +418,37 @@ class Atria_Connector_Loyalty_Log {
 	 * @return   WP_REST_Response|WP_Error
 	 */
 	public static function create_from_request( $request ) {
+		$result = self::create( $request );
+		$sent   = array( 'request' => self::request_body( $request ) );
+
+		if ( is_wp_error( $result ) ) {
+			Atria_Connector_Logger::warning( 'Loyalty log API request refused: ' . $result->get_error_message(), $sent );
+		} else {
+			Atria_Connector_Logger::info( sprintf( 'Loyalty log API request: %d row(s) added.', count( $result->get_data()['data']['logs'] ) ), $sent );
+		}
+
+		return $result;
+	}
+
+	/**
+	 * The request body as it was sent: the JSON, or form fields when it wasn't JSON.
+	 *
+	 * @since    2.1.0
+	 * @param    WP_REST_Request $request  Request.
+	 * @return   array
+	 */
+	private static function request_body( $request ) {
+		$json = $request->get_json_params();
+		return is_array( $json ) ? $json : (array) $request->get_body_params();
+	}
+
+	/**
+	 * Check the request and add its rows.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	private static function create( $request ) {
 		$email = sanitize_email( (string) $request->get_param( 'email' ) );
 
 		if ( '' === $email ) {
@@ -437,7 +506,7 @@ class Atria_Connector_Loyalty_Log {
 		Atria_Connector_Loyalty_Members::clear_cache( $user->ID );
 
 		if ( null === $balance || '' === $balance ) {
-			$member  = Atria_Connector_Loyalty_Members::get( $user );
+			$member  = Atria_Connector_Loyalty_Members::get( $user, true ); // Not the saved points: Supabase may not have updated them yet.
 			$balance = is_array( $member ) && isset( $member['balance'] ) ? $member['balance'] : null;
 		}
 
@@ -456,11 +525,6 @@ class Atria_Connector_Loyalty_Log {
 				'source'            => self::SOURCE_API,
 				'created_at'        => $created_at,
 			)
-		);
-
-		Atria_Connector_Logger::info(
-			sprintf( 'Loyalty log: %d row(s) added through the API for user %d.', count( $rows ), $user->ID ),
-			array( 'rows' => $rows )
 		);
 
 		return new WP_REST_Response(

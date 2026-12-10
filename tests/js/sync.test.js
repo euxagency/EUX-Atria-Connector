@@ -15,6 +15,11 @@ describe('bulk sync fields', () => {
         expect(enabledFieldKeys(BULK_SYNC_DEFAULTS.fields)).toEqual(BULK_SYNC_FIELDS.map(({ key }) => key));
     });
 
+    test('stock quantity is left out while managing stock is not allowed', () => {
+        expect(enabledFieldKeys({ name: true, stock_quantity: true }, false)).toEqual(['name']);
+        expect(enabledFieldKeys({ name: true, stock_quantity: true }, true)).toEqual(['name', 'stock_quantity']);
+    });
+
     test('turn all off, then on', () => {
         expect(enabledFieldKeys(allFields(false))).toEqual([]);
         expect(enabledFieldKeys(allFields(true))).toHaveLength(15);
@@ -30,7 +35,7 @@ describe('bulk sync fields', () => {
     });
 
     test('the fixed batch size and skip', () => {
-        expect(BULK_SYNC_DEFAULTS).toMatchObject({ mode: 'create_update', batch_size: 20, skip: 0, is_ecommerce: true });
+        expect(BULK_SYNC_DEFAULTS).toMatchObject({ mode: 'create_update', batch_size: 20, skip: 0, is_ecommerce: true, manage_stock: false });
     });
 });
 

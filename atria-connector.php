@@ -10,7 +10,7 @@
  * Plugin Name:       Atria Connector
  * Plugin URI:        http://eux.com.au
  * Description:       Connects this WooCommerce store to Atria.
- * Version:           2.0.10
+ * Version:           2.0.14
  * Author:            EUX
  * Author URI:        http://eux.com.au
  * License:           GPL-2.0+
@@ -24,7 +24,7 @@ if ( ! defined( 'WPINC' ) ) {
 	die;
 }
 
-define( 'ATRIA_CONNECTOR_VERSION', '2.0.10' );
+define( 'ATRIA_CONNECTOR_VERSION', '2.0.14' );
 define( 'ATRIA_CONNECTOR_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'ATRIA_CONNECTOR_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'ATRIA_CONNECTOR_OPTION_PREFIX', 'atria_connector_' );

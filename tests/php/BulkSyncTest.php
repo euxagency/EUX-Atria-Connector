@@ -76,7 +76,7 @@ class BulkSyncTest extends Test_Case {
 		$this->assertSame( 'https://project.supabase.test/functions/v1/products', Fake_WP::$requests[0]['url'] );
 		$this->assertSame( 90, Fake_WP::$requests[0]['args']['timeout'] );
 		$this->assertSame(
-			array( 'mode' => 'create_update', 'batch_size' => 20, 'skip' => 0, 'is_ecommerce' => true, 'fields' => array( 'name', 'regular_price' ) ),
+			array( 'mode' => 'create_update', 'batch_size' => 20, 'skip' => 0, 'is_ecommerce' => true, 'manage_stock' => false, 'fields' => array( 'name', 'regular_price' ) ),
 			Fake_WP::request_body( 0 )
 		);
 	}
@@ -104,6 +104,39 @@ class BulkSyncTest extends Test_Case {
 			'"0" text: off'      => array( '0', false ),
 			'"true" text: on'    => array( 'true', true ),
 		);
+	}
+
+	#[PHPUnit\Framework\Attributes\DataProvider( 'manage_stock_values' )]
+	public function test_the_allow_managing_stock_setting( $value, $expected ) {
+		$this->connect();
+		Fake_WP::respond( 200, $this->api_result() );
+		$params = 'missing' === $value ? $this->valid() : $this->valid( array( 'manage_stock' => $value ) );
+
+		$this->bulk_sync( $params );
+
+		$this->assertSame( $expected, Fake_WP::request_body( 0 )['manage_stock'] );
+	}
+
+	public static function manage_stock_values() {
+		return array(
+			'on'                => array( true, true ),
+			'off'               => array( false, false ),
+			'missing: off'      => array( 'missing', false ),
+			'"false" text: off' => array( 'false', false ),
+			'"true" text: on'   => array( 'true', true ),
+		);
+	}
+
+	public function test_stock_quantity_is_only_sent_while_managing_stock_is_allowed() {
+		$this->connect();
+		Fake_WP::respond( 200, $this->api_result() );
+		Fake_WP::respond( 200, $this->api_result() );
+
+		$this->bulk_sync( $this->valid( array( 'manage_stock' => false, 'fields' => array( 'name', 'stock_quantity' ) ) ) );
+		$this->bulk_sync( $this->valid( array( 'manage_stock' => true, 'fields' => array( 'name', 'stock_quantity' ) ) ) );
+
+		$this->assertSame( array( 'name' ), Fake_WP::request_body( 0 )['fields'] );
+		$this->assertSame( array( 'name', 'stock_quantity' ), Fake_WP::request_body( 1 )['fields'] );
 	}
 
 	public function test_unknown_and_repeated_fields_are_dropped_and_put_in_the_api_order() {
@@ -155,10 +188,14 @@ class BulkSyncTest extends Test_Case {
 		$this->bulk_sync( $this->valid() );
 
 		$info = Fake_WP::logged( 'info' );
-		$this->assertSame( 'Bulk sync (mode create_update, batch size 20, skip 0, e-commerce only yes, fields name, regular_price) started.', $info[0] );
-		$this->assertSame( 'Bulk sync (mode create_update, batch size 20, skip 0, e-commerce only yes, fields name, regular_price) finished: 3 fetched, 1 created, 2 updated, 0 skipped, 0 failed.', $info[1] );
+		$this->assertSame( 'Bulk sync (mode create_update, batch size 20, skip 0, e-commerce only yes, manage stock no, fields name, regular_price) started.', $info[0] );
+		$this->assertMatchesRegularExpression( '/^Bulk sync \(mode create_update, batch size 20, skip 0, e-commerce only yes, manage stock no, fields name, regular_price\) finished in [0-9.]+s: 3 fetched, 1 created, 2 updated, 0 skipped, 0 failed\.$/', $info[1] );
+		$start = array_values( array_filter( Fake_WP::$logs, fn( $e ) => 'info' === $e['level'] ) )[0];
+		$this->assertSame( 'create_update', $start['context']['request']['body']['mode'], 'What was sent is logged when it starts.' );
 		$finish = array_values( array_filter( Fake_WP::$logs, fn( $e ) => 'info' === $e['level'] ) )[1];
-		$this->assertSame( array( 'response' => $this->api_result() ), $finish['context'], 'The full response is in the context, collapsed in the log viewer.' );
+		$this->assertSame( $this->api_result(), $finish['context']['response'], 'The full response is in the context, collapsed in the log viewer.' );
+		$this->assertSame( 'POST', $finish['context']['request']['method'] );
+		$this->assertSame( array( 'name', 'regular_price' ), $finish['context']['request']['body']['fields'] );
 		$this->assertSame( array(), Fake_WP::logged( 'warning' ) );
 	}
 
@@ -182,8 +219,21 @@ class BulkSyncTest extends Test_Case {
 		$this->assertRestError( 'atria_connector_bulk_sync_failed', 502, $result );
 		$this->assertSame( 'Product sync is turned off for this store', $result->get_error_message() );
 		$bulk_error = array_values( array_filter( Fake_WP::$logs, fn( $e ) => 'error' === $e['level'] && str_starts_with( $e['message'], 'Bulk sync' ) ) )[0];
-		$this->assertStringEndsWith( 'failed: Product sync is turned off for this store', $bulk_error['message'] );
-		$this->assertSame( array( 'response' => array( 'error' => 'Product sync is turned off for this store' ) ), $bulk_error['context'] );
+		$this->assertMatchesRegularExpression( '/failed after [0-9.]+s: Product sync is turned off for this store$/', $bulk_error['message'] );
+		$this->assertSame( 400, $bulk_error['context']['response_code'] );
+		$this->assertSame( array( 'error' => 'Product sync is turned off for this store' ), $bulk_error['context']['response'] );
+		$this->assertArrayHasKey( 'request', $bulk_error['context'] );
+	}
+
+	public function test_a_response_without_the_counts_is_logged_as_a_warning() {
+		$this->connect();
+		Fake_WP::respond( 200, array( 'data' => $this->api_result() ) ); // e.g. Supabase now wraps the counts.
+
+		$this->bulk_sync( $this->valid() );
+
+		$warning = array_values( array_filter( Fake_WP::$logs, fn( $e ) => 'warning' === $e['level'] ) )[0];
+		$this->assertStringEndsWith( 'the response has no fetched, created, updated, skipped, failed, so those show as 0. Check the response below.', $warning['message'] );
+		$this->assertSame( array( 'data' => $this->api_result() ), $warning['context']['response'] );
 	}
 
 	public function test_a_timeout_is_a_502() {

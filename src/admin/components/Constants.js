@@ -28,20 +28,26 @@ export const BULK_SYNC_MODES = [
 
 // Product fields a bulk sync can write.
 export const BULK_SYNC_FIELDS = [
-    { key: 'name', label: __('Name', 'atria-connector') },
-    { key: 'regular_price', label: __('Regular price', 'atria-connector') },
-    { key: 'sale_price', label: __('Sale price', 'atria-connector') },
-    { key: 'category', label: __('Category', 'atria-connector') },
-    { key: 'tag', label: __('Tag', 'atria-connector') },
-    { key: 'short_description', label: __('Short description', 'atria-connector') },
-    { key: 'long_description', label: __('Long description', 'atria-connector') },
-    { key: 'country_of_origin', label: __('Country of origin', 'atria-connector') },
+    { key: 'name', label: __('Product Name', 'atria-connector') },
+    { key: 'regular_price', label: __('Regular Price', 'atria-connector') },
+    { key: 'sale_price', label: __('Sale Price', 'atria-connector') },
+    { key: 'category', label: __('Product Category', 'atria-connector') },
+    { key: 'tag', label: __('Product Tag', 'atria-connector') },
+    { key: 'short_description', label: __('Product Short Description', 'atria-connector') },
+    { key: 'long_description', label: __('Product Long Description', 'atria-connector') },
+    { key: 'country_of_origin', label: __('Country Origin', 'atria-connector') },
     { key: 'ingredients', label: __('Ingredients', 'atria-connector') },
     { key: 'storage', label: __('Storage', 'atria-connector') },
-    { key: 'image', label: __('Image', 'atria-connector') },
-    { key: 'status', label: __('Status', 'atria-connector') },
-    { key: 'stock_quantity', label: __('Stock quantity', 'atria-connector') },
-    { key: '_uom', label: __('Unit of measure', 'atria-connector') },
+    { key: 'image', label: __('Product Image', 'atria-connector') },
+    { key: 'status', label: __('Product Status / Visibility / Stock Status', 'atria-connector') },
+    {
+        key: 'stock_quantity',
+        label: __('Stock Quantity', 'atria-connector'),
+        // Only synced while "Allow managing stock" is on.
+        needsManageStock: true,
+        tooltip: __('Turn on "Allow managing stock" to sync the stock quantity.', 'atria-connector'),
+    },
+    { key: '_uom', label: __('Unit of Measure (UoM)', 'atria-connector') },
     { key: '_unit_weight_in_kg', label: __('Unit weight (kg)', 'atria-connector') },
 ];
 
@@ -58,12 +64,13 @@ export const BULK_SYNC_RESULT_STATS = [
     { key: 'failed', label: __('Failed', 'atria-connector') },
 ];
 
-// Bulk sync defaults: only "Send to E-commerce" products, every field on.
+// Bulk sync defaults: only "Send to E-commerce" products, stock management not allowed, every field on.
 export const BULK_SYNC_DEFAULTS = {
     mode: 'create_update',
     batch_size: 20,
     skip: 0,
     is_ecommerce: true,
+    manage_stock: false,
     fields: BULK_SYNC_FIELDS.reduce((acc, { key }) => ({ ...acc, [key]: true }), {}),
 };
 
@@ -78,7 +85,9 @@ export const SYNC_CATEGORIES = [
     {
         key: 'customers',
         label: __('Customers', 'atria-connector'),
-        description: __('Customer records and loyalty sign-ups', 'atria-connector'),
+        description: __('Customer records', 'atria-connector'),
+        // Used instead when the loyalty program is on.
+        loyaltyDescription: __('Customer records and loyalty sign-ups', 'atria-connector'),
         color: '#1a9a8b',
     },
     {
@@ -92,11 +101,12 @@ export const SYNC_CATEGORIES = [
 /**
  * Plan tiers.
  */
+// Billing plans, used only when the API sends none (the account's "price"). The last plan has no limit.
 export const SYNC_PLANS = [
     { key: 'starter', name: __('Starter', 'atria-connector'), limit: 1000, price: 99 },
     { key: 'growth', name: __('Growth', 'atria-connector'), limit: 2500, price: 149 },
     { key: 'scale', name: __('Scale', 'atria-connector'), limit: 5000, price: 249 },
-    { key: 'enterprise', name: __('Enterprise', 'atria-connector'), limit: 10000, price: 499 },
+    { key: 'enterprise', name: __('Enterprise', 'atria-connector'), limit: null, price: 499 },
 ];
 
 // Currency the plan prices are in.
@@ -139,10 +149,11 @@ export const SYNC_LOG_ENTITIES = [
     { value: 'order', label: __('Order', 'atria-connector'), category: 'orders' },
 ];
 
-// Sync log actions, matching the API's "type" filter.
+// Sync log actions, matching the API's "type" filter. The API sends the values in lowercase; these are the labels shown.
 export const SYNC_LOG_ACTIONS = [
     { value: 'create', label: __('Create', 'atria-connector') },
     { value: 'update', label: __('Update', 'atria-connector') },
+    { value: 'points', label: __('Points', 'atria-connector') },
 ];
 
 export const SYNC_LOG_STATUSES = [

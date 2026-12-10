@@ -13,6 +13,7 @@ import {
     SEARCH_DEBOUNCE_MS,
 } from '../Constants';
 import useDebouncedValue from '../../hooks/useDebouncedValue';
+import useLeaveWarning from '../../hooks/useLeaveWarning';
 import { formatNumber, logFilterValue as filterValue, queueQuery, queueTypeCounts, retryEach, timeAgo, timeUntil } from './utils';
 import ConfirmModal from '../components/ConfirmModal';
 
@@ -74,6 +75,9 @@ const SyncQueue = ({ reloadKey, connected, onCounts, onSynced }) => {
     const type = filterValue(view, 'type');
     const search = view.search || '';
     const busy = null !== progress;
+
+    // Retries run one by one from this tab, so leaving stops the rest: ask first.
+    useLeaveWarning(busy);
 
     // The request waits until typing stops, so a search doesn't call the server on every key.
     const searchKey = JSON.stringify({ status, type, search });
@@ -219,7 +223,7 @@ const SyncQueue = ({ reloadKey, connected, onCounts, onSynced }) => {
                 render: ({ item }) => {
                     const statusInfo = SYNC_QUEUE_STATUSES.find((s) => s.value === item.status);
                     return (
-                        <span className="atria-connector-log-message">
+                        <span className="atria-connector-queue-status">
                             <span className={`atria-connector-badge is-${item.status}`}>
                                 {statusInfo ? statusInfo.label : item.status}
                             </span>

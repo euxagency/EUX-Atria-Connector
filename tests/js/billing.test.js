@@ -1,7 +1,7 @@
 /**
  * Billing: plan tiers, billing periods (UTC calendar months), the period summary with its forecast, and the history.
  */
-import { planIndexFor, billingPeriod, billingSummary, billingHistory } from '../../src/admin/components/SyncActivity/utils';
+import { planIndexFor, billingPeriod, billingSummary, billingHistory, tierSeries } from '../../src/admin/components/SyncActivity/utils';
 import { SYNC_PLANS } from '../../src/admin/components/Constants';
 
 const at = (iso) => jest.useFakeTimers({ now: new Date(iso) });
@@ -23,6 +23,27 @@ describe('planIndexFor', () => {
         [250000, 'enterprise'], // above the top limit stays on the top plan
     ])('%d events is %s', (events, plan) => {
         expect(SYNC_PLANS[planIndexFor(events)].key).toBe(plan);
+    });
+});
+
+describe('plans from the API', () => {
+    // As the sync activity route sends them (the account's "price").
+    const apiPlans = [
+        { key: 'small', name: 'Small', price: 50, events: 'Up to 200 events', limit: 200 },
+        { key: 'big', name: 'Big', price: 300, events: 'Over 200 events', limit: null },
+    ];
+
+    test('the tier comes from the plans passed in', () => {
+        expect(apiPlans[planIndexFor(200, apiPlans)].key).toBe('small');
+        expect(apiPlans[planIndexFor(201, apiPlans)].key).toBe('big');
+    });
+
+    test('the summary and the history use them', () => {
+        at('2026-12-10T12:00:00Z');
+        const daily = [day('2026-12-02', { products_synced: 250 }), day('2026-11-05', { products_synced: 100 })];
+
+        expect(apiPlans[billingSummary(daily, apiPlans).planIndex].key).toBe('big');
+        expect(billingHistory(daily, apiPlans).map(({ plan, price }) => [plan, price])).toEqual([['Big', 300], ['Small', 50]]);
     });
 });
 
@@ -155,5 +176,24 @@ describe('billingHistory', () => {
         const rows = billingHistory([day('2026-11-01', { products_synced: 600 }), day('2026-11-20', { products_synced: 600 })]);
 
         expect(rows[0]).toMatchObject({ billable: 1200, plan: 'Growth' });
+    });
+});
+
+describe('tierSeries', () => {
+    test('billable events add up day by day through the period, with nothing after today', () => {
+        at('2026-12-03T12:00:00Z');
+        const series = tierSeries([
+            day('2026-12-01', { products_synced: 10, products_failed: 99 }), // failed events aren't billed
+            day('2026-12-03', { orders_synced: 5 }),
+            day('2026-11-30', { products_synced: 500 }), // last period
+        ]);
+
+        expect(series.days).toHaveLength(31);
+        expect(series.days.slice(0, 4).map(({ billable, total }) => [billable, total])).toEqual([[10, 10], [0, 10], [5, 15], [0, null]]);
+        expect(series.days[30].total).toBeNull();
+    });
+
+    test('the plan limits, without the last plan (no limit)', () => {
+        expect(tierSeries([]).limits.map(({ limit }) => limit)).toEqual([1000, 2500, 5000]);
     });
 });

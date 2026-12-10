@@ -69,9 +69,6 @@ class Atria_Connector_Logger {
 	/**
 	 * Write a scrubbed message to the WC log, with any data as context.
 	 *
-	 * The message stays one line. The WC log viewer (WooCommerce > Status > Logs) shows the context
-	 * under a collapsed "Additional context", pretty printed when expanded.
-	 *
 	 * @since    2.0.0
 	 * @param    string $level    PSR-3 log level.
 	 * @param    string $message  Message.
@@ -88,7 +85,7 @@ class Atria_Connector_Logger {
 	}
 
 	/**
-	 * Scrub every string in some data (e.g. an API response), keeping its shape.
+	 * Scrub every string in some data, keeping its shape.
 	 *
 	 * @since    2.1.0
 	 * @param    mixed $data  Data.

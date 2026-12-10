@@ -24,6 +24,12 @@ class Atria_Connector_Admin {
 	const REST_NAMESPACE          = 'atria-connector/v1';
 
 	/**
+	 * Who can use the plugin: the admin menu, its pages, the REST routes the app calls and the loyalty log API.
+	 * manage_woocommerce: store admins and shop managers.
+	 */
+	const CAPABILITY = 'manage_woocommerce';
+
+	/**
 	 * Hook suffixes of the plugin pages, used to only load the app there.
 	 *
 	 * @since    2.0.0
@@ -51,7 +57,7 @@ class Atria_Connector_Admin {
 		$this->page_hooks[] = add_menu_page(
 			__( 'Atria Connector', 'atria-connector' ),
 			__( 'Atria Connector', 'atria-connector' ),
-			'manage_options',
+			self::CAPABILITY,
 			self::PAGE_SLUG,
 			array( $this, 'render_settings_page' ),
 			'dashicons-update',
@@ -63,7 +69,7 @@ class Atria_Connector_Admin {
 			self::PAGE_SLUG,
 			__( 'Settings', 'atria-connector' ),
 			__( 'Settings', 'atria-connector' ),
-			'manage_options',
+			self::CAPABILITY,
 			self::PAGE_SLUG,
 			array( $this, 'render_settings_page' )
 		);
@@ -72,7 +78,7 @@ class Atria_Connector_Admin {
 			self::PAGE_SLUG,
 			__( 'Sync Activity', 'atria-connector' ),
 			__( 'Sync Activity', 'atria-connector' ),
-			'manage_options',
+			self::CAPABILITY,
 			self::SYNC_ACTIVITY_PAGE_SLUG,
 			array( $this, 'render_sync_activity_page' )
 		);
@@ -104,6 +110,9 @@ class Atria_Connector_Admin {
 	 */
 	private function render_app( $page ) {
 		echo '<div class="wrap">';
+		// WordPress and WooCommerce move their notices to just after this marker. Without it they go after the
+		// first heading, which is inside our header card. The marker itself is hidden by WordPress.
+		echo '<hr class="wp-header-end">';
 		echo '<div id="atria-connector-admin-app" class="atria-connector-app" data-page="' . esc_attr( $page ) . '"></div>';
 		echo '</div>';
 	}
@@ -140,7 +149,7 @@ class Atria_Connector_Admin {
 	 */
 	public function register_rest_routes() {
 		$can_manage = function () {
-			return current_user_can( 'manage_options' );
+			return current_user_can( self::CAPABILITY );
 		};
 
 		register_rest_route(
@@ -255,6 +264,8 @@ class Atria_Connector_Admin {
 					'environment' => Atria_Connector_Supabase::environment( $account ),
 					'usage'       => $usage,
 					'daily'       => $daily,
+					'plans'       => Atria_Connector_Supabase::plans( $account ),
+					'loyalty'     => ! empty( $account['loyalty_enabled'] ),
 				),
 			),
 			200
@@ -278,7 +289,7 @@ class Atria_Connector_Admin {
 			return new WP_Error( 'atria_connector_bulk_sync_mode', __( 'Choose a sync mode.', 'atria-connector' ), array( 'status' => 400 ) );
 		}
 
-		// Only the known fields, in the order Supabase lists them.
+		// Only the known fields.
 		$fields = array_values( array_intersect( Atria_Connector_Supabase::BULK_SYNC_FIELDS, (array) $request->get_param( 'fields' ) ) );
 		if ( empty( $fields ) ) {
 			return new WP_Error( 'atria_connector_bulk_sync_fields', __( 'Turn on at least one field to sync.', 'atria-connector' ), array( 'status' => 400 ) );
@@ -292,12 +303,21 @@ class Atria_Connector_Admin {
 		// Only products marked "Send to E-commerce" in Atria, unless turned off (on when not sent).
 		$is_ecommerce = $request->get_param( 'is_ecommerce' );
 
+		// Whether the sync may turn on WooCommerce stock management for products (off when not sent).
+		$manage_stock = rest_sanitize_boolean( $request->get_param( 'manage_stock' ) );
+
+		// Stock quantity is only synced while managing stock is allowed.
+		if ( ! $manage_stock ) {
+			$fields = array_values( array_diff( $fields, array( 'stock_quantity' ) ) );
+		}
+
 		$result = Atria_Connector_Supabase::bulk_sync(
 			array(
 				'mode'         => $mode,
 				'batch_size'   => min( Atria_Connector_Supabase::BULK_SYNC_MAX_BATCH, max( 1, absint( $request->get_param( 'batch_size' ) ) ) ),
 				'skip'         => absint( $request->get_param( 'skip' ) ),
 				'is_ecommerce' => null === $is_ecommerce ? true : rest_sanitize_boolean( $is_ecommerce ),
+				'manage_stock' => $manage_stock,
 				'fields'       => $fields,
 			)
 		);
@@ -316,9 +336,8 @@ class Atria_Connector_Admin {
 	}
 
 	/**
-	 * Get one page of the sync log for the dashboard, newest first, filtered by entity, status and action,
+	 * Get one page of the sync log for the dashboard: newest first, filtered by entity, status and action,
 	 * and searched by reference and payload.
-	 * Asks the API for one row more than the page, so the table knows whether there is a next page.
 	 *
 	 * @since    2.0.0
 	 * @param    WP_REST_Request $request  The request object.
@@ -344,6 +363,7 @@ class Atria_Connector_Admin {
 		$limit  = min( Atria_Connector_Supabase::LOGS_MAX_LIMIT - 1, max( 1, absint( $request->get_param( 'limit' ) ) ) );
 		$offset = absint( $request->get_param( 'offset' ) );
 
+		// Asks the API for one row more than the page, so the table knows whether there is a next page.
 		$query = array(
 			'limit'  => $limit + 1,
 			'offset' => $offset,
@@ -355,13 +375,13 @@ class Atria_Connector_Admin {
 			$query['status'] = $status;
 		}
 
-		// The action is the API's "type" filter.
+		// The action (create, update or points) is the API's "type" filter.
 		$action = (string) $request->get_param( 'action' );
 		if ( in_array( $action, Atria_Connector_Supabase::LOG_ACTIONS, true ) ) {
 			$query['type'] = $action;
 		}
 
-		// Search the reference (e.g. an order number or SKU) and the payload.
+		// Search the reference (e.g. customer email, order number, sku) and the payload.
 		foreach ( array( 'reference', 'payload' ) as $search ) {
 			$value = trim( sanitize_text_field( (string) $request->get_param( $search ) ) );
 			if ( '' !== $value ) {
@@ -399,7 +419,6 @@ class Atria_Connector_Admin {
 	/**
 	 * Get one page of the sync queue, with the total and the count per status.
 	 * Filters by status and type, and searches the reference (order number or email) and the last error.
-	 * With ids_only, the ids of every row (up to SYNC_QUEUE_MAX_IDS) for "Retry all".
 	 *
 	 * @since    2.1.0
 	 * @param    WP_REST_Request $request  The request object.
@@ -415,8 +434,17 @@ class Atria_Connector_Admin {
 			'search' => trim( sanitize_text_field( (string) $request->get_param( 'search' ) ) ),
 		);
 
+		// With ids_only, the ids of every row (up to SYNC_QUEUE_MAX_IDS) for "Retry all".
 		if ( rest_sanitize_boolean( $request->get_param( 'ids_only' ) ) ) {
-			$rows = $store->page( array_merge( $filter, array( 'limit' => self::SYNC_QUEUE_MAX_IDS, 'offset' => 0 ) ) );
+			$rows = $store->page(
+				array_merge(
+					$filter,
+					array(
+						'limit'  => self::SYNC_QUEUE_MAX_IDS,
+						'offset' => 0,
+					)
+				)
+			);
 
 			return new WP_REST_Response(
 				array(
@@ -429,7 +457,15 @@ class Atria_Connector_Admin {
 
 		$limit  = min( self::SYNC_QUEUE_MAX_LIMIT, max( 1, absint( $request->get_param( 'limit' ) ) ) );
 		$offset = absint( $request->get_param( 'offset' ) );
-		$rows   = $store->page( array_merge( $filter, array( 'limit' => $limit, 'offset' => $offset ) ) );
+		$rows   = $store->page(
+			array_merge(
+				$filter,
+				array(
+					'limit'  => $limit,
+					'offset' => $offset,
+				)
+			)
+		);
 
 		$counts = array();
 		foreach ( Atria_Connector_Sync_Queue::STATUSES as $each ) {
@@ -512,8 +548,7 @@ class Atria_Connector_Admin {
 	}
 
 	/**
-	 * A sync queue row for the dashboard: no payload (it holds customer details), times in ISO 8601 UTC,
-	 * and a link to the order or user.
+	 * A sync queue row for the dashboard: times in ISO 8601 UTC, and a link to the order or user.
 	 *
 	 * @since    2.1.0
 	 * @param    array $row  Sync queue row.
